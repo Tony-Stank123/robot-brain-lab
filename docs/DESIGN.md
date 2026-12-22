@@ -1,6 +1,7 @@
 # Design: project format, Python API and plugins
 
 Status: approved. Phase 1 built the brain interface (section 1) and the live view (section 7).
+Phase 2 built the run record (section 4) and the `train` and `eval` commands.
 The rest is still a target, not working code.
 
 Read [PLAN.md](../PLAN.md) first. It explains the terms used here.
@@ -164,15 +165,21 @@ Rules:
 Every run is automatically logged, from Explore too.
 
 ```text
-runs/<id>/
-  config.resolved.yaml   # every value, no presets left
-  manifest.json          # code commit + dirty flag, package versions, GPU, driver, OS, seed
-  metrics.parquet        # raw metrics per iteration
-  evals.parquet          # one row per evaluation trial
-  checkpoints/step_*.pt
-  physics.json           # compiled physics settings and their hash
-  status.json            # queued / running / paused / done / failed + reason
+runs/<date>_<name>_s<seed>/
+  config.json            # our settings for this run
+  task.json              # every task, reward and PPO value, no presets left
+  manifest.json          # code commit + dirty flag, package versions, GPU, OS, physics hash
+  metrics.jsonl          # raw metrics, one line per round of practice
+  status.json            # running / stopped / done / failed + reason
+  train.log              # everything the training libraries printed
+  checkpoints/step_*.pt  # brains saved along the way, safe to open (no code inside)
+  brain.pt               # the newest brain
+  brain.walk-flat@1.json # every trial of a test, written by `robotlab eval`
+  resume.pt              # full training state, for resuming in Phase 3
 ```
+
+JSON lines replaced Parquet in Phase 2: they need no extra package and survive a crash. Parquet
+stays as an export format.
 
 `robotlab rerun <run>` repeats it. GPU physics and training may add numbers in a
 different order each time, so **we promise the same setup, not identical results.**
