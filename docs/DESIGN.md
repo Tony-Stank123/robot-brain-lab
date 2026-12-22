@@ -1,7 +1,7 @@
 # Design: project format, Python API and plugins
 
-Status: **proposal for Phase 0 approval.** Nothing here is built yet. All code
-below is a target, not working code.
+Status: approved. Phase 1 built the brain interface (section 1) and the live view (section 7).
+The rest is still a target, not working code.
 
 Read [PLAN.md](../PLAN.md) first. It explains the terms used here.
 
@@ -75,7 +75,9 @@ def act(obs, memory):
 2. No NaN or infinity on normal, extreme and random observations.
 3. Robots do not affect each other: running a batch equals running each alone.
 4. `reset` for robot 3 leaves robot 4's memory unchanged.
-5. Actions stay within motor limits. We report how often they needed clipping.
+5. Actions stay in a sensible range. We report how often they needed clipping. Joint targets
+   themselves aren't clipped to the joint range, because training doesn't do that either; the
+   motors' torque limits are part of the physics.
 6. Speed: the instinct must not take more than a set share of step time.
 
 Failures name the block or line responsible.
@@ -253,4 +255,4 @@ warning applies as for code brains.
 - REST for everything else.
 - **Localhost alone is not enough**: any website open in the same browser can try to
   reach a local port. The server binds to `127.0.0.1`, checks the `Host` and `Origin`
-  headers, and requires a random token created at each start.
+  headers, and requires a random token created at each start. Our own page receives it as a cookie.

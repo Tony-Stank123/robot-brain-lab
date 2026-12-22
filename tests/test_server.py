@@ -1,0 +1,113 @@
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from robotlab.server import create_app
+from robotlab.view import unpack_frame
+
+BASE = "http://127.0.0.1:8000"
+LIVE = "ws://127.0.0.1:8000/ws/view"  # in full, or the test client calls itself "testserver"
+
+
+@pytest.fixture(scope="module")
+def app(tmp_path_factory):
+    web = tmp_path_factory.mktemp("web")
+    (web / "index.html").write_text("<title>Robot Brain Lab</title>")
+    return create_app(port=8000, web_dir=web)
+
+
+@pytest.fixture(scope="module")
+def client(app):
+    with TestClient(app, base_url=BASE) as c:
+        c.get("/")  # opening the page sets the session cookie
+        yield c
+
+
+def test_page_opens(client):
+    assert "Robot Brain Lab" in client.get("/").text
+
+
+def test_scene_and_mesh(client):
+    scene = client.get("/api/scene").json()
+    assert scene["robot"]["name"] == "Unitree Go1"
+    mesh = client.get(f"/api/mesh/{scene['parts'][0]['mesh']}")
+    assert mesh.status_code == 200 and len(mesh.content) % 72 == 0
+    assert client.get("/api/mesh/999").status_code == 404
+
+
+def test_api_without_the_cookie_is_refused(app):
+    assert TestClient(app, base_url=BASE).get("/api/scene").status_code == 403
+
+
+def test_wrong_host_name_is_refused(client):
+    """Stops DNS rebinding: a website pointing its own name at 127.0.0.1."""
+    assert client.get("/", headers={"host": "evil.example:8000"}).status_code == 403
+
+
+def close_code(client, headers):
+    with (
+        pytest.raises(WebSocketDisconnect) as refused,
+        client.websocket_connect(LIVE, headers=headers),
+    ):
+        pass
+    return refused.value.code
+
+
+def test_other_websites_cannot_connect(client):
+    assert close_code(client, {"origin": "https://evil.example"}) == 1008
+
+
+def test_socket_without_the_cookie_is_refused(app):
+    assert close_code(TestClient(app, base_url=BASE), {"origin": BASE}) == 1008
+
+
+def receive(ws, kind):
+    for _ in range(500):
+        message = ws.receive()
+        if message.get(kind) is not None:
+            return message[kind]
+    raise AssertionError(f"no {kind} message")
+
+
+def connect(client):
+    return client.websocket_connect(LIVE, headers={"origin": BASE})
+
+
+def test_live_frames_move_forward_in_time(client):
+    with connect(client) as ws:
+        a, b = (unpack_frame(receive(ws, "bytes")) for _ in range(2))
+        assert b["seq"] > a["seq"]
+
+
+def test_every_frame_arrives_at_50_per_second(client):
+    """Short sleeps are rounded up on Windows, which once dropped a third of the frames."""
+    with connect(client) as ws:
+        frames = [unpack_frame(receive(ws, "bytes")) for _ in range(100)]
+    skipped = frames[-1]["seq"] - frames[0]["seq"] + 1 - len(frames)
+    assert skipped <= 5
+
+
+def test_pause_command_reaches_the_simulation(client):
+    with connect(client) as ws:
+        ws.send_text(json.dumps({"command": "pause"}))
+        for _ in range(50):
+            if json.loads(receive(ws, "text"))["paused"]:
+                break
+        else:
+            raise AssertionError("never paused")
+        ws.send_text(json.dumps({"command": "resume"}))
+
+
+def test_bad_message_does_not_break_the_connection(client):
+    with connect(client) as ws:
+        ws.send_text("not json")
+        ws.send_text(json.dumps({"command": "explode"}))
+        assert receive(ws, "text")
+
+
+def test_missing_web_build_explains_what_to_do(tmp_path):
+    with TestClient(create_app(port=8000, web_dir=tmp_path / "none"), base_url=BASE) as c:
+        r = c.get("/")
+        assert r.status_code == 503 and "npm run build" in r.text
