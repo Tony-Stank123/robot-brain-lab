@@ -247,6 +247,10 @@ adds about 1.5 hours. With start-up and testing, expect **roughly 6 to 8 hours**
 job. That's an estimate, to be updated after Phase 2. It leaves room for 10 seeds over two nights,
 which I'd recommend.
 
+**Updated after Phase 2:** a 30-million-step run took 8.5 to 11.1 minutes, so 50 million steps should take about 14 to
+19 minutes, a little faster than estimated. The dog already passed the walking test at 12.4 million steps, so the
+curves should be compared early in training as well as at the end.
+
 ## 8. Risks
 
 | Risk | Chance | Plan |

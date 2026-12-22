@@ -54,3 +54,42 @@ training. The security token is a cookie set by our own page, so there is nothin
 under 5% of one CPU core. That RAM counts against training, so it's worth reducing in Phase 3 if memory gets tight.
 
 **Tests.** 49 Python and 6 web tests pass. Breaking the origin and cookie checks on purpose makes their tests fail.
+
+## 2026-12-23: Phase 2, a dog that walks
+
+**Built.** `robotlab train` (settings file in, run folder out), a brain file format that can't contain code, the
+fixed test `walk-flat@1`, `robotlab eval` with an optional video, and `tools/compare_physics.py`. The training task
+(senses, rewards, pushes, random floor grip) is mjlab's Go1 flat-ground task, unchanged. The learning method is
+RSL-RL's PPO.
+
+**Result: passed.** Three training runs, 30 million steps each, 10 trials each on the CPU physics you watch:
+
+| Run | Seed | Passed | Speed (0.50 asked) | Foot slip | Training time |
+|---|---|---|---|---|---|
+| 002301 | 0 | 10 of 10 | 0.450 m/s | 0.041 m/s | 8.5 min |
+| 003408 | 0 again | 10 of 10 | 0.456 m/s | 0.042 m/s | 9.0 min |
+| 004345 | 1 | 10 of 10 | 0.482 m/s | 0.045 m/s | 11.1 min |
+
+No falls, and nothing but feet touched the ground. The replays show a trot: diagonal pairs of legs, 2.6 to 2.9 steps
+a second per foot. All three brains walk a little slower than asked. That is within the 0.15 m/s limit.
+
+**When it learned (first run).** Up to 7.5 million steps (2.2 minutes) it only stood still, never falling and never
+walking. At 12.4 million steps (3.6 minutes) it first passed 10 of 10, and so did every later checkpoint. Speed
+drifted between 0.45 and 0.56 m/s from one checkpoint to the next.
+
+**Same seed, not the same brain.** The two seed-0 runs already differ in round 1, and ended with scores of 75.5 and
+77.6. Seed 1 got 79.2. So seeds make runs similar, not identical, as expected on a graphics card.
+
+**CPU and GPU physics agree.** From the same 10 starts, joint angles differed by less than a millionth of a radian on
+average for all 10 seconds. This was on flat ground with normal grip only. Ice and broken legs need their own check
+in Phase 4.
+
+**Problems found and fixed**
+
+- *A false alarm in the comparison.* The first version read leftover senses on the GPU, so the dogs didn't start
+  alike. The very first senses should match exactly, and that check exposed it.
+- *My fall test was wrong twice.* A folded pose turned out to be a deep squat, and the dog recovers from a hard
+  sideways spin. The test now throws it into the air while spinning, and it lands on its back or side.
+
+**Not done.** `resume.pt` is saved, but resuming hasn't been built or tested. The brain senses its exact body speed,
+which a real robot would have to estimate.

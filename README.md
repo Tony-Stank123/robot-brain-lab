@@ -2,7 +2,8 @@
 
 Design a brain for a simulated robot dog, train it to walk, and test it with shoves, ice and broken legs.
 
-**Status: Phase 1 of 7.** You can watch a Unitree Go1 stand, live, in your browser. Training comes next.
+**Status: Phase 2 of 7.** You can watch a Unitree Go1 stand, live, in your browser, and train one to walk from the
+command line. Training inside the app comes next.
 See [PLAN.md](PLAN.md) for the full plan and [LOG.md](LOG.md) for progress.
 
 Results come from simulation and may not transfer to a real robot.
@@ -32,7 +33,24 @@ uv run robotlab stand --seconds 60
 uv run pytest
 ```
 
-Or from Python:
+## Train a dog to walk
+
+This needs an NVIDIA graphics card. It took 9 to 11 minutes on an RTX 4050 laptop. Close games first.
+
+```powershell
+uv run robotlab train configs/walk.toml
+```
+
+Everything about the run is saved in its own folder inside `runs`. Then test the brain and film it:
+
+```powershell
+uv run robotlab eval runs/YOUR_RUN/brain.pt --video walk.mp4
+```
+
+The test asks the dog to walk forward at 0.5 m/s for 10 seconds, from 10 different starts. It passes if at least 9
+trials stay within 0.15 m/s without a fall, and nothing looks like cheating (dragging feet, crawling or crouching).
+
+## From Python
 
 ```python
 from robotlab.brains import StandBrain
@@ -64,6 +82,9 @@ If this fails with a "path too long" error, move the project to a shorter folder
 | `src/robotlab/brains.py` | The brain interface, and the standing brain |
 | `src/robotlab/robots/go1/` | The robot, its motors, licence and credits |
 | `src/robotlab/simulation.py` | One robot and one brain on the CPU |
+| `src/robotlab/train.py`, `runs.py` | Training, its settings and its run folder |
+| `src/robotlab/learned.py` | Trained brains and their file format |
+| `src/robotlab/evaluate.py`, `video.py` | The walking test and its video |
 | `src/robotlab/physics.py` | Checks that playing and training share the same physics |
 | `src/robotlab/play.py`, `server.py` | The live simulation process and the local web server |
 | `web/` | The browser page |
@@ -71,5 +92,6 @@ If this fails with a "path too long" error, move the project to a shorter folder
 ## Credits
 
 Unitree Go1 model: Unitree Robotics (BSD-3-Clause), via MuJoCo Menagerie and mjlab. See
-[NOTICE.md](src/robotlab/robots/go1/NOTICE.md). Physics: [MuJoCo](https://mujoco.org) (Apache-2.0). Font: Bricolage
+[NOTICE.md](src/robotlab/robots/go1/NOTICE.md). Physics: [MuJoCo](https://mujoco.org) (Apache-2.0). Training:
+[mjlab](https://github.com/mujocolab/mjlab) and [RSL-RL](https://github.com/leggedrobotics/rsl_rl). Font: Bricolage
 Grotesque (SIL Open Font License 1.1).
