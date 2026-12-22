@@ -67,6 +67,7 @@ def test_observation_is_batched_and_named(sim):
         "joint_positions": (1, 12),
         "joint_speeds": (1, 12),
         "last_action": (1, 12),
+        "command": (1, 3),
     }
     assert all(v.dtype == torch.float32 for v in obs.values())
     assert obs["gravity"][0, 2] == pytest.approx(-1, abs=1e-3)
@@ -87,3 +88,19 @@ def test_a_broken_brain_stops_with_a_clear_error():
 
     with pytest.raises(BrainError):
         Simulation("unitree_go1", Broken(12)).step()
+
+
+def test_command_reaches_the_brain(sim):
+    sim.command = (0.5, 0.0, -0.2)
+    assert sim.observe()["command"].tolist() == [pytest.approx([0.5, 0.0, -0.2])]
+
+
+def test_start_can_be_varied():
+    from robotlab.simulation import Start
+
+    s = Simulation("unitree_go1", StandBrain(12))
+    s.reset(Start(yaw=np.pi / 2, joint_offsets=np.full(12, 0.05), lift=0.02, velocity=(0.1, 0.0)))
+    assert s.observe()["joint_positions"][0].tolist() == pytest.approx([0.05] * 12, abs=1e-6)
+    assert s.data.qpos[2] == pytest.approx(0.298)
+    assert s.data.qvel[0] == pytest.approx(0.1)
+    np.testing.assert_allclose(s.data.xmat[s.trunk].reshape(3, 3)[:, 0], [0, 1, 0], atol=1e-9)

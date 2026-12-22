@@ -1,0 +1,9 @@
+# Train a Unitree Go1 to walk wherever it's told, on flat ground.
+# Run it with: robotlab train configs/walk.toml
+
+name = "walk"
+robot = "unitree_go1"
+seed = 0              # the starting point for all random choices
+robots = 4096         # dogs practising at the same time on the graphics card
+steps = 30_000_000    # decisions made by all dogs together
+save_every = 25       # save the brain after this many rounds of practice

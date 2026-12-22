@@ -16,3 +16,27 @@ def test_busy_port_gives_advice_instead_of_a_crash(capsys):
         port = s.getsockname()[1]
         assert main(["serve", "--port", str(port), "--no-open"]) == 1
     assert f"--port {port + 1}" in capsys.readouterr().out
+
+
+def test_eval_reports_failure_in_plain_words_and_exit_code(capsys, tmp_path):
+    import torch
+
+    from robotlab.learned import LearnedBrain, brain_from_actor
+
+    lazy = {  # always answers zero: it just stands there
+        "mlp.0.weight": torch.zeros(12, 48),
+        "mlp.0.bias": torch.zeros(12),
+        "obs_normalizer._mean": torch.zeros(1, 48),
+        "obs_normalizer._std": torch.ones(1, 48),
+    }
+    LearnedBrain(brain_from_actor(lazy, robot="unitree_go1")).save(tmp_path / "lazy.pt")
+    assert main(["eval", str(tmp_path / "lazy.pt")]) == 1
+    out = capsys.readouterr().out
+    assert "0 of 10" in out and "NOT PASSED" in out
+    saved = (tmp_path / "lazy.walk-flat@1.json").read_text()
+    assert '"successes": 0' in saved
+
+
+def test_eval_of_a_missing_file_is_explained(capsys):
+    assert main(["eval", "nope.pt"]) == 1
+    assert "nope.pt" in capsys.readouterr().out

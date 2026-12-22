@@ -1,10 +1,11 @@
-"""Command line: `robotlab serve` and `robotlab stand`."""
+"""Command line: `robotlab serve`, `stand`, `train` and `eval`."""
 
 import argparse
 import socket
 import sys
 import threading
 import webbrowser
+from pathlib import Path
 
 
 def _port_is_free(port: int) -> bool:
@@ -55,6 +56,95 @@ def stand(robot: str, seconds: float) -> int:
     return 1 if s.fallen else 0
 
 
+def train(config: str, seed: int | None, steps: int | None, folder: str) -> int:
+    """Train a brain. Every setting and result is saved in its own run folder."""
+    import dataclasses
+
+    from .runs import ConfigError, TrainConfig
+
+    try:
+        settings = TrainConfig.load(config)
+        changes = {k: v for k, v in {"seed": seed, "steps": steps}.items() if v is not None}
+        settings = dataclasses.replace(settings, **changes)
+    except ConfigError as e:
+        print(e)
+        return 1
+    from .train import train as run_training
+
+    print(f"Training '{settings.name}': {settings.robots:,} dogs, {settings.steps:,} steps.")
+    print("Getting ready takes about a minute. Press Ctrl+C to stop early.", flush=True)
+    try:
+        run = run_training(settings, Path(folder))
+    except KeyboardInterrupt:
+        print("Stopped. The last saved brain, if any, is in the run folder.")
+        return 1
+    except RuntimeError as e:
+        print(f"Training stopped: {e}")
+        if "memory" in str(e).lower():
+            print("Close games and other heavy programs, or use fewer robots, then try again.")
+        return 1
+    brain = run / "brain.pt"
+    print(f"Done. Test it with: robotlab eval {brain}")
+    return 0
+
+
+def evaluate(path: str, suite_name: str, video: str | None) -> int:
+    """Judge a trained brain. Exit code 0 means it passed."""
+    import dataclasses
+    import json
+
+    from .evaluate import SUITES
+    from .evaluate import evaluate as run_suite
+    from .learned import LearnedBrain
+    from .physics import physics_hash
+    from .robots import load_robot
+    from .runs import write_json
+
+    try:
+        brain = LearnedBrain.load(Path(path))
+    except FileNotFoundError:
+        print(f"There is no brain file at {path}.")
+        return 1
+    except ValueError as e:
+        print(e)
+        return 1
+    robot, suite = brain.info["robot"], SUITES[suite_name]
+    physics = physics_hash(load_robot(robot).build_model())
+    if brain.info.get("physics") not in (None, physics):
+        print("Warning: this brain was trained with different physics settings.")
+    report = run_suite(brain, robot, suite)
+
+    print(f"{suite.name}: walk forward at {suite.command[0]} m/s for {suite.seconds:.0f} s\n")
+    print("trial  result  speed  walked  steps/s per foot")
+    for t in report.trials:
+        result = "fell" if t.fell else "ok" if suite.passes(t) else "missed"
+        lifts = " ".join(f"{n:.1f}" for n in t.lifts_per_second)
+        print(f"{t.trial + 1:5d}  {result:6s}  {t.speed:5.2f}  {t.distance:4.1f} m  {lifts}")
+    print(
+        f"\nFollowed the command in {report.successes} of {suite.trials} trials ({suite.needed} needed)."
+    )
+    for problem in report.problems:
+        print(f"Problem: {problem}")
+    print("PASSED" if report.passed else "NOT PASSED")
+
+    result = dataclasses.asdict(report) | {
+        "successes": report.successes,
+        "problems": report.problems,
+        "passed": report.passed,
+        "physics": physics,
+        "brain": brain.info,
+    }
+    # JSON has no infinity: work per metre is infinite when the robot doesn't move
+    result = json.loads(json.dumps(result), parse_constant=lambda _: None)
+    write_json(Path(path).with_name(f"{Path(path).stem}.{suite.name}.json"), result)
+    if video:
+        from .video import record
+
+        record(brain, robot, suite, 0, Path(video))
+        print(f"Saved a video of trial 1: {video}")
+    return 0 if report.passed else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="robotlab", description="Robot Brain Lab")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -64,7 +154,20 @@ def main(argv: list[str] | None = None) -> int:
     p = commands.add_parser("stand", help="simulate a standing robot without the browser")
     p.add_argument("--robot", default="unitree_go1")
     p.add_argument("--seconds", type=float, default=10)
+    p = commands.add_parser("train", help="train a walking brain on the graphics card")
+    p.add_argument("config", help="settings file, such as configs/walk.toml")
+    p.add_argument("--seed", type=int, help="replace the seed in the settings file")
+    p.add_argument("--steps", type=int, help="replace the number of steps in the settings file")
+    p.add_argument("--runs", default="runs", help="folder for run records")
+    p = commands.add_parser("eval", help="test a trained brain")
+    p.add_argument("brain", help="brain file, such as runs/.../brain.pt")
+    p.add_argument("--suite", default="walk-flat@1", choices=["walk-flat@1"])
+    p.add_argument("--video", help="also save a video of trial 1, such as walk.mp4")
     args = parser.parse_args(argv)
+    if args.command == "train":
+        return train(args.config, args.seed, args.steps, args.runs)
+    if args.command == "eval":
+        return evaluate(args.brain, args.suite, args.video)
     if args.command == "serve":
         return serve(args.port, not args.no_open)
     return stand(args.robot, args.seconds)
