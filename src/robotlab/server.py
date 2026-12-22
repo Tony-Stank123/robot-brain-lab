@@ -6,6 +6,7 @@ need a secret cookie that is only given to our own page.
 """
 
 import asyncio
+import contextlib
 import dataclasses
 import json
 import re
@@ -15,21 +16,27 @@ from contextlib import asynccontextmanager
 from http.cookies import SimpleCookie
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import Headers
 
+from . import designs
+from .blocks import BLOCKS, motor_choices, plain_name, sense_choices, starter
+from .designs import design_code, read_design, save_design
 from .desk import TortureDesk
 from .doctor import training_problems
 from .jobs import TrainingJobs
+from .learned import brain_about
 from .library import rest_brain
 from .play import REST, PlaySession, brain_choice
+from .programs import ProgramError
 from .robots import MachineError, load_robot, robot_names
 from .runs import GOALS, ConfigError, TrainConfig, write_json
 from .simulation import Simulation
 from .view import mesh_bytes, scene_description
+from .workbench import try_out
 from .worlds import KINDS, PRESETS, World, WorldError
 
 WEB_DIR = Path(__file__).parent / "web_dist"
@@ -75,6 +82,15 @@ class NewRun(BaseModel):
     model_config = ConfigDict(extra="forbid")
     goals: dict[str, float] = {}
     robot: str = "unitree_go1"
+    name: str = "walk"
+    instinct: str = ""  # one of your designs, to train a hybrid
+    correction: float = 0.5
+    sensors: list[str] = []
+    rhythm: float = 0.0
+    real_senses: bool = False
+    world: dict = {}
+    injury: str = ""
+    start_from: str = ""
     steps: int = Field(TrainConfig.steps, ge=1_000_000, le=200_000_000)
     seed: int = Field(0, ge=0, le=2**31 - 1)
 
@@ -82,6 +98,39 @@ class NewRun(BaseModel):
 class TortureRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     brains: list[str] = Field(min_length=1, max_length=4)
+
+
+def _design_file(name: str) -> Path:
+    file = designs.BRAINS / f"{designs.checked_name(name)}.json"
+    if not file.exists():
+        raise KeyError(name)
+    return file
+
+
+def _design_or_none(file: Path) -> dict | None:
+    try:
+        return read_design(file)
+    except (OSError, ValueError):
+        return None
+
+
+def _with_sensors(design: dict) -> dict:
+    """Give a design its own copy of every sensor it uses, so that it keeps working when shared."""
+    if design.get("kind") == "blocks":
+        nodes = design.get("blocks", {}).get("nodes", [])
+        used = {str(n.get("settings", {}).get("sense", "")).rpartition(".")[0] for n in nodes}
+    else:
+        used = set(design.get("sensors") or ())
+    yours = used & set(designs.sensor_names())
+    kept = design.get("sensors") if isinstance(design.get("sensors"), dict) else {}
+    texts = {n: t for n, t in kept.items() if n in used} | {
+        n: designs.sensor_text(n) for n in yours
+    }
+    return designs.checked_design(design | {"sensors": texts})
+
+
+def _only_ours(design: dict) -> bool:
+    return design["kind"] == "blocks" and not design["sensors"]
 
 
 def _world_or_none(file: Path) -> dict | None:
@@ -127,6 +176,15 @@ def create_app(
             if not path.exists():
                 raise KeyError(id)
             return brain_choice(id, "Pre-trained", str(path)), robot
+        if id.startswith("design:"):
+            design = read_design(_design_file(id.removeprefix("design:")))
+            path = _design_file(design["name"])
+            return brain_choice(id, design["name"], str(path)), design["robot"]
+        if id.startswith("file:"):
+            path = designs.BRAINS / f"{designs.checked_name(id.removeprefix('file:'))}.pt"
+            if not path.exists():
+                raise KeyError(id)
+            return brain_choice(id, path.stem, str(path)), brain_about(path)["robot"]
         run, _, steps = id.partition("/")
         path = jobs.brain_file(run, int(steps))
         label = f"Trained here, {int(steps) / 1e6:.1f} million steps"
@@ -262,7 +320,134 @@ def create_app(
                 found.append(
                     {"id": f"{run['id']}/{run['newest']}", "run": run["id"], "steps": run["newest"]}
                 )
+        for file in sorted(designs.BRAINS.glob("*.json")):
+            design = _design_or_none(file)
+            if design and design["robot"] == robot:
+                found.append(
+                    {
+                        "id": f"design:{design['name']}",
+                        "label": design["name"],
+                        "made": design["kind"],
+                    }
+                )
+        for file in sorted(designs.BRAINS.glob("*.pt")):
+            with contextlib.suppress(OSError, ValueError):
+                if brain_about(file)["robot"] == robot:
+                    found.append({"id": f"file:{file.stem}", "label": file.stem, "made": "file"})
         return [*found, {"id": "stand", "label": REST["label"]}]
+
+    # Designing brains. Nothing here runs your code: `try_out` starts another program for that.
+
+    @app.get("/api/editor")
+    def get_editor():
+        robot = session.stage["robot"]
+        machine = load_robot(robot)
+        sensors, problems = {}, {}
+        for name in designs.sensor_names():
+            try:
+                sensors[name] = designs.labels(designs.sensor_text(name))
+            except ProgramError as e:
+                problems[name] = str(e)
+        return {
+            "robot": robot,
+            "blocks": {
+                k: dataclasses.asdict(b) for k, b in BLOCKS.items() if b.only in ("", machine.kind)
+            },
+            "senses": {
+                id: {"label": label, "sense": sense}
+                for id, (sense, _, label) in sense_choices(machine, sensors).items()
+            },
+            "motors": list(motor_choices(machine)),
+            "motor_names": [plain_name(machine, m) for m in machine.motors],
+            "sizes": machine.senses,
+            "sensors": sensors,
+            "broken_sensors": problems,
+            "starter": starter(robot),
+        }
+
+    @app.get("/api/designs/{name}")
+    def get_design(name: str):
+        return read_design(_design_file(name))
+
+    @app.post("/api/code")
+    def show_code(design: dict):
+        """The Python made from a drawing."""
+        return {"code": design_code(_with_sensors(design))}
+
+    @app.put("/api/designs/{name}")
+    def put_design(name: str, design: dict):
+        """Check a design, save it, and say what is wrong with it, if anything."""
+        clean = _with_sensors(design | {"name": name})
+        if clean["kind"] == "blocks":  # made only of our own code, so there is nothing to try out
+            design_code(clean)
+        _, problem = (None, None) if _only_ours(clean) else try_out("brain", clean)
+        save_design(clean, designs.BRAINS)
+        return {"problem": problem}
+
+    @app.delete("/api/designs/{name}", status_code=204)
+    def delete_design(name: str):
+        _design_file(name).unlink()
+
+    @app.get("/api/sensors/{name}")
+    def get_sensor(name: str):
+        return {"name": name, "text": designs.sensor_text(name)}
+
+    @app.put("/api/sensors/{name}")
+    def put_sensor(name: str, sensor: dict):
+        value = {"name": designs.checked_name(name), "text": str(sensor.get("text", ""))}
+        _, problem = try_out("sensor", value | {"robot": session.stage["robot"]})
+        designs.SENSORS.mkdir(exist_ok=True)
+        (designs.SENSORS / f"{name}.py").write_text(value["text"], encoding="utf8")
+        return {"problem": problem}
+
+    @app.get("/api/export/{id:path}")
+    def export_brain(id: str):
+        """One file with everything the brain needs."""
+        brain, _ = find_brain(id, session.stage["robot"])
+        if brain["path"] is None:
+            raise HTTPException(404, "The resting rule is built in, so there is nothing to export.")
+        name = re.sub(r"[^\w\- ]+", "_", id.removeprefix("design:"))
+        return FileResponse(brain["path"], filename=name + Path(brain["path"]).suffix)
+
+    @app.post("/api/import", status_code=201)
+    async def import_brain(request: Request, name: str):
+        """Keep a brain from someone else. It isn't run until it is chosen."""
+        data = await request.body()
+        if len(data) > 50_000_000:
+            raise HTTPException(413, "This file is too big to be a brain.")
+        name = designs.checked_name(name)
+        designs.BRAINS.mkdir(exist_ok=True)
+        if any((designs.BRAINS / f"{name}{end}").exists() for end in (".json", ".pt")):
+            raise HTTPException(409, f"You already have a brain called '{name}'.")
+        if data[:1] == b"{":
+            try:
+                design = designs.checked_design(json.loads(data) | {"name": name})
+            except ValueError as e:
+                raise HTTPException(422, str(e)) from None
+            save_design(design, designs.BRAINS)
+            return {
+                "id": f"design:{name}",
+                "robot": design["robot"],
+                "code": not _only_ours(design),
+            }
+        new = designs.BRAINS / f"{name}.new"
+        new.write_bytes(data)
+        try:
+            about = brain_about(new)
+        except ValueError:
+            new.unlink()
+            raise HTTPException(422, "This isn't a Robot Brain Lab brain.") from None
+        new.replace(designs.BRAINS / f"{name}.pt")
+        return {"id": f"file:{name}", "robot": about["robot"], "code": about["code"]}
+
+    @app.exception_handler(KeyError)
+    async def not_found(_, error: KeyError):
+        return JSONResponse({"detail": "There is nothing with that name."}, status_code=404)
+
+    @app.exception_handler(ProgramError)
+    async def program_error(_, error: ProgramError):
+        detail = {"detail": str(error), "node": getattr(error, "node", None)}
+        return JSONResponse(detail, status_code=422)
 
     @app.get("/api/torture")
     def get_torture():
@@ -296,9 +481,19 @@ def create_app(
 
     @app.post("/api/runs", status_code=201)
     def start_run(new: NewRun):
+        values = new.model_dump()
+        values["sensors"] = {n: designs.sensor_text(n) for n in new.sensors}
+        values["instinct"] = {}
+        if new.instinct:
+            design = read_design(_design_file(new.instinct))
+            if design["robot"] != new.robot:
+                raise HTTPException(422, f"'{new.instinct}' was made for another machine.")
+            values["instinct"], problem = try_out("instinct", design)
+            if problem:
+                raise HTTPException(422, problem["message"])
         try:
-            return {"id": jobs.start(TrainConfig(**new.model_dump()))}
-        except ConfigError as e:
+            return {"id": jobs.start(TrainConfig(**values))}
+        except (ConfigError, WorldError) as e:
             raise HTTPException(422, str(e)) from None
         except RuntimeError as e:
             raise HTTPException(409, str(e)) from None

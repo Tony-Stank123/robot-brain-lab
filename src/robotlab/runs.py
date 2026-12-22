@@ -7,6 +7,7 @@ import math
 import os
 import platform
 import re
+import shutil
 import subprocess
 import time
 import tomllib
@@ -17,6 +18,7 @@ from typing import Any, Self
 
 from .physics import physics_hash
 from .robots import load_robot
+from .worlds import PRESETS, World
 
 STEPS_PER_ROUND = 24  # decisions each robot makes before the brain is improved
 _PACKAGES = [
@@ -91,15 +93,26 @@ class TrainConfig:
     steps: int = 30_000_000
     save_every: int = 25
     goals: dict[str, float] = field(default_factory=dict)
+    # Extra senses. Sensors and instincts are saved as full text, so a run can always be repeated.
+    rhythm: float = 0.0  # a clock ticking this many times a second. 0 means none
+    sensors: dict[str, str] = field(default_factory=dict)  # name: Python text
+    instinct: dict[str, Any] = field(default_factory=dict)  # makes a hybrid: name, code, sensors
+    correction: float = 0.5  # how strongly a hybrid's network can change its instinct
+    real_senses: bool = False  # leave out body_velocity, which a real robot can't feel
+    world: dict[str, Any] = field(default_factory=dict)  # obstacles, as in worlds.py
+    injury: str = ""  # a limb that is limp, or "any"
+    start_from: str = ""  # a finished run whose brain is trained further
 
     def __post_init__(self):
         object.__setattr__(self, "goals", _checked_goals(self.goals))
         for f in dataclasses.fields(self):
             if f.name == "goals":
                 continue
-            value = getattr(self, f.name)
-            if type(value) is not f.type:
-                kind = "a whole number" if f.type is int else "text"
+            value, wanted = getattr(self, f.name), getattr(f.type, "__origin__", f.type)
+            if wanted is float and type(value) is int:
+                object.__setattr__(self, f.name, float(value))
+            elif type(value) is not wanted:
+                kind = _KINDS[wanted]
                 raise ConfigError(f"'{f.name}' must be {kind}, but it is {value!r}.")
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", self.name):
             raise ConfigError("'name' may only use letters, digits, - and _ (40 at most).")
@@ -112,13 +125,37 @@ class TrainConfig:
             if getattr(self, name) < least:
                 raise ConfigError(f"'{name}' must be at least {least:,}.")
         try:
-            load_robot(self.robot)
+            robot = load_robot(self.robot)
         except Exception as e:
             raise ConfigError(f"There is no robot called '{self.robot}'.") from e
+        if self.injury and self.injury not in (*robot.limbs, "any"):
+            raise ConfigError(f"'injury' must be one of: {', '.join(robot.limbs)}, any.")
+        if not 0 <= self.rhythm <= 10:
+            raise ConfigError("'rhythm' must be from 0 to 10 times a second.")
+        if not 0 < self.correction <= 2:
+            raise ConfigError("'correction' must be more than 0, and 2 at most.")
+        World.from_dict(self.world)  # raises a WorldError in plain words
 
     @property
     def rounds(self) -> int:
         return math.ceil(self.steps / (self.robots * STEPS_PER_ROUND))
+
+    @property
+    def extras(self) -> dict[str, Any]:
+        """What the brain has besides its network. See `learned.Extras`."""
+        found: dict[str, Any] = {}
+        if self.rhythm:
+            found["rhythm"] = self.rhythm
+        if self.sensors:
+            found["sensors"] = self.sensors
+        if self.instinct:
+            found |= {"instinct": self.instinct, "scale": self.correction}
+        return found
+
+    @property
+    def needs_beams(self) -> bool:
+        texts = [*self.sensors.values(), *self.instinct.get("sensors", {}).values()]
+        return any("distances" in t for t in texts)
 
     @classmethod
     def load(cls, path: str | Path) -> "TrainConfig":
@@ -131,7 +168,35 @@ class TrainConfig:
             raise ConfigError(
                 f"Unknown setting {', '.join(sorted(unknown))}. Known settings: {', '.join(sorted(known))}."
             )
-        return cls(**values)
+        return cls(**_filled_in(values, Path(path).parent))
+
+
+_KINDS = {
+    int: "a whole number",
+    float: "a number",
+    str: "text",
+    bool: "true or false",
+    dict: "a table",
+}
+
+
+def _filled_in(values: dict[str, Any], folder: Path) -> dict[str, Any]:
+    """Settings files name sensors, worlds and instincts. Runs keep what is in them."""
+    from . import designs
+
+    if isinstance(names := values.get("sensors"), list):
+        values["sensors"] = {n: designs.sensor_text(n) for n in names}
+    if isinstance(name := values.get("instinct"), str) and name:
+        file = next((f for f in (folder / name, Path(name)) if f.exists()), None)
+        if file is None:
+            raise ConfigError(f"There is no instinct file {name}.")
+        values["instinct"] = designs.as_instinct(designs.read_design(file))
+    if isinstance(name := values.get("world"), str):
+        saved = Path("worlds") / f"{name}.json"
+        if name not in PRESETS and not saved.exists():
+            raise ConfigError(f"There is no world called '{name}'.")
+        values["world"] = (PRESETS[name] if name in PRESETS else World.load(saved)).to_dict()
+    return values
 
 
 def _checked_goals(goals: Any) -> dict[str, float]:
@@ -245,6 +310,11 @@ def new_run(config: TrainConfig, folder: Path) -> Path:
         except FileExistsError:
             continue
     (run / "checkpoints").mkdir()
+    if config.start_from:
+        saved = Path(folder) / config.start_from / "resume.pt"
+        if not saved.exists():
+            raise ConfigError(f"There is nothing to continue from in {config.start_from}.")
+        shutil.copyfile(saved, run / "start.pt")
     write_json(run / "config.json", dataclasses.asdict(config))
     set_status(run, "starting")
     return run

@@ -76,13 +76,15 @@ export const brainName = (b: BrainChoice) =>
 
 export const isActive = (state: RunSummary["state"]) => ["starting", "running", "pausing"].includes(state);
 
-export async function ask<T>(path: string, body?: object): Promise<T> {
+type Method = "GET" | "POST" | "PUT" | "DELETE";
+
+export async function ask<T>(path: string, body?: object, method?: Method): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`/api/${path}`, {
-      method: body ? "POST" : "GET",
-      headers: body ? { "Content-Type": "application/json" } : {},
-      body: body ? JSON.stringify(body) : undefined,
+      method: method ?? (body ? "POST" : "GET"),
+      headers: body && !(body instanceof File) ? { "Content-Type": "application/json" } : {},
+      body: body instanceof File ? body : body ? JSON.stringify(body) : undefined,
       cache: "no-store",
     });
   } catch {
@@ -90,8 +92,10 @@ export async function ask<T>(path: string, body?: object): Promise<T> {
   }
   const text = await response.text();
   const answer = text ? JSON.parse(text) : undefined;
-  if (!response.ok)
-    throw new Error(typeof answer?.detail === "string" ? answer.detail : "That didn't work. Try again.");
+  if (!response.ok) {
+    const message = typeof answer?.detail === "string" ? answer.detail : "That didn't work. Try again.";
+    throw Object.assign(new Error(message), { node: answer?.node ?? null });
+  }
   return answer as T;
 }
 

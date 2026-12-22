@@ -1,0 +1,5 @@
+# Train the rover to drive where you steer it: uv run robotlab train configs/rover.toml
+name = "drive"
+robot = "rover"
+seed = 0
+steps = 15_000_000

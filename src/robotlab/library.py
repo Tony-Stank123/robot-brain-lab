@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from .brains import Brain, RestBrain, StandBrain
+from .designs import design_brain, read_design
 from .learned import LearnedBrain
 from .robots import load_robot
 
@@ -16,6 +17,11 @@ def open_brain(path: str | Path | None, robot: str) -> Brain:
     """No path means the machine's resting brain. Problems are ValueErrors in plain words."""
     if path is None:
         return rest_brain(robot)
+    if Path(path).suffix == ".json":
+        design = read_design(Path(path))
+        if design["robot"] != robot:
+            raise ValueError(f"This brain was made for {design['robot']}, not {robot}.")
+        return design_brain(design)
     brain = LearnedBrain.load(Path(path))
     made_for = brain.info.get("robot", robot)
     if made_for != robot:

@@ -1,8 +1,7 @@
-"""Train a walking brain on the graphics card.
+"""Train a brain on the graphics card.
 
-The task (senses, rewards, random pushes and slippery floors) is mjlab's Go1 flat-ground task, used
-as it ships. The learning method is PPO from RSL-RL. This file runs them, and writes our own brain
-files and run records. Nothing is sent to the internet.
+What is practised is described in `tasks.py`. The learning method is PPO from RSL-RL. This file runs
+them, and writes our own brain files and run records. Nothing is sent to the internet.
 """
 
 import contextlib
@@ -34,39 +33,8 @@ from .runs import (
     write_manifest,
 )
 
-# Strong penalties from the start teach the robot to stand still, because then nothing can go wrong.
-# So a goal above 1x starts at 1x, and grows once the robot has had time to learn to walk.
-PENALTIES = {
-    "action_rate_l2": "smooth",
-    "foot_clearance": "high_steps",
-    "foot_swing_height": "high_steps",
-}
 PHASE_IN_STEPS = (12_000_000, 20_000_000)
 ROUNDS_PER_TRY = 42  # a full 20-second try, at 50 decisions a second
-TASKS = {"unitree_go1": "Mjlab-Velocity-Flat-Unitree-Go1"}
-
-
-def task_config(config: TrainConfig):
-    import mjlab.tasks  # noqa: F401  (registers the tasks)
-    from mjlab.tasks.registry import load_env_cfg, load_rl_cfg
-
-    env, ppo = load_env_cfg(TASKS[config.robot]), load_rl_cfg(TASKS[config.robot])
-    env.scene.num_envs = config.robots
-    env.seed = ppo.seed = config.seed
-    ppo.num_steps_per_env = STEPS_PER_ROUND
-    ppo.max_iterations = config.rounds
-    ppo.save_interval = config.save_every
-    ppo.upload_model = False
-
-    goals, rewards = config.goals, env.rewards
-    for name in ("track_linear_velocity", "track_angular_velocity"):
-        rewards[name].weight *= goals["obey"]
-    for name, goal in PENALTIES.items():
-        rewards[name].weight *= min(goals[goal], 1)
-    pushes = env.events["push_robot"].params["velocity_range"]
-    for axis, (low, high) in pushes.items():
-        pushes[axis] = (low * goals["pushes"], high * goals["pushes"])
-    return env, ppo
 
 
 def penalty_scale(goal: float, steps: int) -> float:
@@ -126,11 +94,15 @@ def _runner(
 ):
     from mjlab.rl.runner import MjlabOnPolicyRunner
 
+    from .tasks import PENALTIES
+
     class Runner(MjlabOnPolicyRunner):
         def save(self, path=None, infos=None) -> None:
             steps = (self.current_learning_iteration + 1) * config.robots * STEPS_PER_ROUND
             contents = brain_from_actor(
                 self.alg.get_policy().state_dict(),
+                env.senses,
+                env.extras.settings,
                 robot=config.robot,
                 physics=physics,
                 steps=steps,
@@ -147,11 +119,12 @@ def _runner(
         def learn(self, *args, **kwargs) -> None:
             log = self.logger.log
             rewards = self.env.unwrapped.reward_manager
-            start = {n: rewards.get_term_cfg(n).weight for n in PENALTIES}
+            penalties = {n: g for n, g in PENALTIES.items() if n in rewards.active_terms}
+            start = {n: rewards.get_term_cfg(n).weight for n in penalties}
 
             def grow_penalties(rounds: int) -> None:
                 steps = rounds * config.robots * STEPS_PER_ROUND
-                for name, goal in PENALTIES.items():
+                for name, goal in penalties.items():
                     scale = penalty_scale(config.goals[goal], steps)
                     rewards.get_term_cfg(name).weight = start[name] * scale
 
@@ -234,11 +207,13 @@ def _start_grader(run: Path) -> None:
 
 def _train(config: TrainConfig, run: Path, screen, device: str, should_pause) -> None:
     from mjlab.envs import ManagerBasedRlEnv
-    from mjlab.rl import RslRlVecEnvWrapper
     from mjlab.utils.torch import configure_torch_backends
 
+    from .labenv import LabEnv
+    from .learned import Extras
     from .physics import physics_hash
     from .robots import load_robot
+    from .tasks import task_config
 
     saved = run / "resume.pt"
     first = 0
@@ -258,14 +233,25 @@ def _train(config: TrainConfig, run: Path, screen, device: str, should_pause) ->
     configure_torch_backends()
     env_config.seed = config.seed + first  # don't replay the same random numbers after a pause
     torch.manual_seed(env_config.seed)
-    env = RslRlVecEnvWrapper(ManagerBasedRlEnv(cfg=env_config, device=device))
+    robot = load_robot(config.robot)
+    extras = Extras(len(robot.motors), config.extras)
+    env = LabEnv(ManagerBasedRlEnv(cfg=env_config, device=device), robot, extras)
     runner = None
     try:
-        physics = physics_hash(load_robot(config.robot).build_model())
+        physics = physics_hash(robot.build_model())
         runner = _runner(env, ppo, run, config, physics, device, should_pause)
         if first:
             runner.load(str(saved), map_location=device)
             runner.current_learning_iteration = first
+        elif (run / "start.pt").exists():
+            what = {"actor": True, "critic": True}
+            runner.load(str(run / "start.pt"), load_cfg=what, map_location=device)
+            runner.current_learning_iteration = 0
+        elif extras.instinct:  # start as the pure instinct: the first corrections are all zero
+            with torch.no_grad():
+                last = [m for m in runner.alg.get_policy().modules() if hasattr(m, "weight")][-1]
+                last.weight.zero_()
+                last.bias.zero_()
         runner.learn(config.rounds - first, init_at_random_ep_len=True)
     finally:
         if runner is not None and runner.logger.writer is not None:

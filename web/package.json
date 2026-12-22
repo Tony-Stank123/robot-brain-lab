@@ -9,7 +9,10 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@codemirror/lang-python": "6.2.1",
     "@fontsource-variable/bricolage-grotesque": "5.3.2",
+    "@uiw/react-codemirror": "4.25.15",
+    "@xyflow/react": "13.1.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "three": "0.188.0"

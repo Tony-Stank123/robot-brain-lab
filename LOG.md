@@ -147,3 +147,21 @@ trained on flat ground with all four legs, so the zeros are expected. Three trie
 - *The second dog in the Arena stood on the camera,* and the drone's camera looked over its head. Both were found by looking.
 
 **Not done.** The comparison of CPU and GPU physics still covers flat ground only.
+
+## 2026-12-23: Phases 5 and 6, partly done
+
+Stopped part-way because a usage limit was reached. This is a work-in-progress commit.
+
+**Works and is tested.** Block brains (compiled to Python, checked against a separate interpreter), code brains, custom sensors,
+hybrids, and training for the drone and rover. Tests compare senses, motors and injuries between play and training.
+The starter blocks pass 10 of 10 on the rover and drone. The dog's Trot block is a rough shuffle: 0.29 m/s when asked for 0.5,
+so it fails the walking test on its own. Four searches for better numbers didn't fix that.
+
+**Drone.** Trained for 20 million steps. It passed 10 of 10 from 7.5 million steps on.
+
+**Strong sliders.** With penalties added gradually, "Move smoothly" 4x and "Lift the feet" 4x both passed 10 of 10
+(30 million steps, one dog each). Feet rose 6.3 cm at 4x, against 1.5 cm for the pre-trained dog.
+
+**Not finished.** The Build screen compiles but hasn't been tried in a browser. The Train screen has no controls yet for
+hybrids, sensors, worlds or injuries, although the server accepts them, and "Train on top of it" leads nowhere. Not started:
+Lab Mode, the real-robot export, the experiment, REPORT.md and the demo script.

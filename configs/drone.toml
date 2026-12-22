@@ -1,0 +1,5 @@
+# Train the quadcopter to fly where you steer it: uv run robotlab train configs/drone.toml
+name = "fly"
+robot = "drone"
+seed = 0
+steps = 20_000_000

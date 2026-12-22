@@ -12,7 +12,7 @@ pytest.importorskip("mjlab")
 
 def test_training_settings_match_what_the_brain_file_assumes():
     """If mjlab reorders the senses, a trained brain would silently get scrambled input."""
-    from robotlab.train import task_config
+    from robotlab.tasks import task_config
 
     env, ppo = task_config(TrainConfig(robots=8, seed=7))
     assert list(env.observations["actor"].terms) == [
@@ -32,7 +32,7 @@ def test_training_settings_match_what_the_brain_file_assumes():
 
 
 def test_goals_change_the_task_and_defaults_leave_it_alone():
-    from robotlab.train import task_config
+    from robotlab.tasks import task_config
 
     plain, _ = task_config(TrainConfig())
     assert plain.rewards["track_linear_velocity"].weight == 2.0

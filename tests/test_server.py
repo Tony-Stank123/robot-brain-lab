@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from robotlab import server
+from robotlab import designs, server
 from robotlab.server import create_app
 from robotlab.view import unpack_frame
 
@@ -15,6 +15,8 @@ LIVE = "ws://127.0.0.1:8000/ws/view"  # in full, or the test client calls itself
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
     server.WORLDS = tmp_path_factory.mktemp("worlds")
+    designs.BRAINS = tmp_path_factory.mktemp("brains")
+    designs.SENSORS = tmp_path_factory.mktemp("sensors")
     web = tmp_path_factory.mktemp("web")
     (web / "index.html").write_text("<title>Robot Brain Lab</title>")
     return create_app(port=8000, web_dir=web, runs_dir=tmp_path_factory.mktemp("runs"))
@@ -193,3 +195,76 @@ def test_torture_test_runs_and_is_remembered(client, app):
         assert time.monotonic() < end
         time.sleep(0.2)
     assert 0 < state["results"]["unitree_go1:walker"]["score"] < 100
+
+
+def wait_until(condition, seconds=20):
+    import time
+
+    end = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < end
+        time.sleep(0.05)
+
+
+def test_blocks_can_be_drawn_shown_as_code_saved_and_run(client, app):
+    editor = client.get("/api/editor").json()
+    assert "trot" in editor["blocks"] and "fly" not in editor["blocks"]
+    design = {"robot": "unitree_go1", "kind": "blocks", "blocks": editor["starter"]}
+    code = client.post("/api/code", json=design | {"name": "x"}).json()["code"]
+    assert "def act_all" in code
+    assert client.put("/api/designs/My trot", json=design).json() == {"problem": None}
+    ids = [b["id"] for b in client.get("/api/brains").json()]
+    assert "design:My trot" in ids
+    with client.websocket_connect(LIVE) as ws:
+        ws.send_text('{"brain": "design:My trot"}')
+        status = {}
+        for _ in range(400):
+            message = ws.receive()
+            if message.get("text"):
+                status = json.loads(message["text"])
+                if (status.get("brain") or {}).get("label") == "My trot":
+                    break
+        assert status["brain"]["label"] == "My trot"
+        ws.send_text('{"brain": "walker"}')
+
+
+def test_a_wrong_drawing_names_the_block(client):
+    editor = client.get("/api/editor").json()
+    blocks = editor["starter"] | {"links": [{"from": "gone", "to": "move", "port": "forward"}]}
+    design = {"robot": "unitree_go1", "kind": "blocks", "blocks": blocks, "name": "x"}
+    answer = client.post("/api/code", json=design)
+    assert answer.status_code == 422 and "gone" in answer.json()["detail"]
+
+
+def test_code_is_tried_out_somewhere_safe_and_mistakes_come_back(client):
+    design = {"robot": "unitree_go1", "kind": "code", "code": "def act(senses, memory):\n    oops"}
+    problem = client.put("/api/designs/oops", json=design).json()["problem"]
+    assert "Line 2" in problem["message"]
+    assert client.get("/api/designs/oops").json()["code"] == design["code"]  # kept anyway
+    text = "NAMES = ['one']\ndef read(world):\n    return world.gravity[:, :1]"
+    assert client.put("/api/sensors/mine", json={"text": text}).json() == {"problem": None}
+    assert "mine.0" in client.get("/api/editor").json()["senses"]
+    assert client.delete("/api/designs/oops").status_code == 204
+    assert client.get("/api/designs/oops").status_code == 404
+
+
+def test_brains_can_be_exported_and_imported(client):
+    from robotlab.robots import load_robot
+
+    data = client.get("/api/export/walker").content
+    assert data == load_robot("unitree_go1").pretrained_path.read_bytes()
+    new = client.post("/api/import?name=friend", content=data).json()
+    assert new == {"id": "file:friend", "robot": "unitree_go1", "code": False}
+    assert client.post("/api/import?name=friend", content=data).status_code == 409
+    assert client.post("/api/import?name=bad", content=b"nonsense").status_code == 422
+    assert "file:friend" in [b["id"] for b in client.get("/api/brains").json()]
+    code = {"robot": "rover", "kind": "code", "code": "import os", "name": "x"}
+    assert client.post("/api/import?name=code", content=json.dumps(code)).json()["code"] is True
+
+
+def test_an_endless_loop_is_stopped():
+    from robotlab.workbench import try_out
+
+    design = {"name": "x", "robot": "rover", "kind": "code", "sensors": {}}
+    _, problem = try_out("brain", design | {"code": "while True:\n    pass"}, seconds=8)
+    assert "never ends" in problem["message"]

@@ -8,6 +8,7 @@ import numpy as np
 import torch
 
 from .brains import Brain, Observation, checked_act
+from .programs import Surroundings
 from .robots import load_robot
 from .robots.base import PREFIX
 from .worlds import EMPTY, World
@@ -16,6 +17,10 @@ FALLEN_DEGREES = 70.0  # the same limit training uses
 FLYING_HEIGHTS = (0.3, 3.0)  # metres a flying machine can be asked to hold
 BEAMS, BEAM_RANGE = 16, 4.0  # the range finder: how many directions, and how far in metres
 SOLID_GROUPS = np.array([1, 0, 0, 0, 0, 0], np.uint8)  # floor and objects, never the machine
+
+
+def _row(values) -> torch.Tensor:
+    return torch.tensor(np.asarray(values), dtype=torch.float32).unsqueeze(0)
 
 
 @dataclass(frozen=True)
@@ -112,10 +117,25 @@ class Simulation:
             "command": self.command,
             "height_error": [self.target_height - d.xpos[self.trunk, 2]],
         }
-        return {
-            k: torch.tensor(np.asarray(senses[k]), dtype=torch.float32).unsqueeze(0)
-            for k in robot.senses
-        }
+        obs = {k: _row(senses[k]) for k in robot.senses}
+        if sensors := getattr(self.brain, "sensors", ()):
+            world = self.surroundings()
+            obs |= {s.name: s.read(world) for s in sensors}
+        return obs
+
+    def surroundings(self) -> Surroundings:
+        """What your own sensors can measure. Training builds the same thing in `labenv.py`."""
+        d = self.data
+        return Surroundings(
+            body_position=_row(d.xpos[self.trunk]),
+            body_velocity=_row(d.sensor(PREFIX + "imu_lin_vel").data),
+            body_rotation=_row(d.sensor(PREFIX + "imu_ang_vel").data),
+            gravity=_row(-d.xmat[self.trunk].reshape(3, 3)[2]),
+            joint_positions=_row(d.qpos[self._qpos] - self.robot.standing_pose),
+            joint_speeds=_row(d.qvel[self._qvel]),
+            feet_down=_row(self.ground_contact().feet),
+            distances=_row(self.distances()),
+        )
 
     def set_grip(self, grip: float) -> None:
         """Make the floor more or less slippery. At 1 the feet decide, exactly as in training."""

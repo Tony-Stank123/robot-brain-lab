@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ask, type Machine, type Setup } from "./api";
 import { Live, type Message, type Status } from "./live";
+import { Build } from "./Build";
 import { TestScreen } from "./Test";
 import { Train } from "./Train";
 import { Choice, Pick } from "./ui";
@@ -8,7 +9,7 @@ import { Viewer, type Scene } from "./viewer";
 import { WorldScreen } from "./World";
 
 const STARTING: Status = { state: "starting", message: "Starting the simulation", paused: false, time: 0 };
-const SCREENS = { watch: "Watch", world: "World", train: "Train", test: "Test" };
+const SCREENS = { watch: "Watch", build: "Build", world: "World", train: "Train", test: "Test" };
 type Screen = keyof typeof SCREENS;
 
 /** The address says which screen is open: #watch, #train, #train/<run> and so on. */
@@ -67,7 +68,7 @@ export function App() {
   const brain = status.brain;
   const machine = machines.find((m) => m.id === status.robot);
   return (
-    <div className={screen === "watch" ? "app" : "app training"}>
+    <div className={{ watch: "app", build: "app training building" }[screen as string] ?? "app training"}>
       <header>
         <h1>Robot Brain Lab</h1>
         <nav>
@@ -138,6 +139,15 @@ export function App() {
           <button onClick={() => viewer.current?.centre()}>Centre view</button>
         </div>
       </main>
+      {screen === "build" && machine && (
+        <Build
+          key={machine.id}
+          machine={machine}
+          running={brain?.id ?? null}
+          watch={watch}
+          hybrid={(design) => (location.hash = `train/on:${encodeURIComponent(design)}`)}
+        />
+      )}
       {screen === "world" && <WorldScreen />}
       {screen === "test" && machine && <TestScreen key={machine.id} machine={machine} status={status} send={send} />}
       {screen === "train" && (
