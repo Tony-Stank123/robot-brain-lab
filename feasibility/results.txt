@@ -1,0 +1,13 @@
+RESULT {"dev": "cuda:0", "n": 1024, "iters": 10, "startup_s": 142.5, "s_per_iter": 1.505, "env_steps_per_s": 16335, "step_dt": 0.02, "vram_used_MiB": 1432, "vram_total_MiB": 6140, "torch_peak_MiB": 130}
+RESULT {"dev": "cuda:0", "n": 2048, "iters": 8, "startup_s": 26.7, "s_per_iter": 1.743, "env_steps_per_s": 28200, "step_dt": 0.02, "vram_used_MiB": 1630, "vram_total_MiB": 6140, "torch_peak_MiB": 245}
+RESULT {"dev": "cuda:0", "n": 4096, "iters": 8, "startup_s": 24.9, "s_per_iter": 2.473, "env_steps_per_s": 39747, "step_dt": 0.02, "vram_used_MiB": 2110, "vram_total_MiB": 6140, "torch_peak_MiB": 478}
+RESULT {"iter": 51, "env_steps": 5013504, "train_min": 2.14, "fell": 0.0, "mean_vx": 0.001, "ok": 0.0}
+RESULT {"iter": 101, "env_steps": 9928704, "train_min": 4.16, "fell": 0.0, "mean_vx": 0.384, "ok": 0.912}
+RESULT {"iter": 151, "env_steps": 14843904, "train_min": 6.13, "fell": 0.0, "mean_vx": 0.496, "ok": 1.0}
+RESULT {"iter": 201, "env_steps": 19759104, "train_min": 8.13, "fell": 0.0, "mean_vx": 0.49, "ok": 1.0}
+RESULT fell 0 of 10; mean vx per robot [0.52 0.51 0.52 0.49 0.52 0.52 0.49 0.5  0.5  0.51] height min/mean 0.285 0.291
+RESULT share of time each foot (FR FL RR RL) is down [0.6  0.57 0.49 0.63] touchdowns/s per foot [2.9 2.9 2.9 2.9]
+RESULT cpu threads=1 control_steps/s=3765
+RESULT cpu threads=4 control_steps/s=11222
+RESULT cpu threads=8 control_steps/s=16189
+RESULT cpu threads=12 control_steps/s=18360
