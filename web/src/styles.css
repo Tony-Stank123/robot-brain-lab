@@ -157,6 +157,7 @@ dfn {
 
 .controls {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.6rem;
 }
 button {
@@ -434,6 +435,135 @@ progress::-moz-progress-bar {
 .axis {
   margin-top: -0.7rem;
   font-size: 0.9rem;
+}
+
+.pick,
+.tick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+.controls .pick > span {
+  position: absolute;
+  clip-path: inset(50%);
+}
+select,
+input[type="number"],
+input:not([type]) {
+  min-width: 0;
+  font: inherit;
+  color: var(--chalk);
+  background: var(--surround);
+  border: 2px solid var(--line);
+  border-radius: 0.6rem;
+  padding: 0.55rem 0.7rem;
+}
+input:not([type]) {
+  flex: 1;
+}
+input[type="number"] {
+  width: 6.5rem;
+  padding-block: 0.3rem;
+  font-variant-numeric: tabular-nums;
+}
+input[type="checkbox"] {
+  width: 1.2rem;
+  height: 1.2rem;
+  accent-color: var(--marigold);
+}
+.side .pick select {
+  flex: 0 1 17rem;
+}
+.tick {
+  justify-content: start;
+}
+.fields {
+  display: grid;
+  gap: 0.45rem;
+}
+.fields > button {
+  justify-self: start;
+  margin-top: 0.4rem;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.chips button {
+  padding: 0.35rem 0.75rem;
+}
+.chips button[aria-pressed="true"] {
+  color: #1d1503;
+  background: var(--marigold);
+  border-color: var(--marigold);
+}
+.map {
+  display: block;
+  width: 100%;
+  background: #1f6153;
+  border-radius: 0.6rem;
+  touch-action: none;
+}
+.map line {
+  stroke: #e2f0aa;
+  stroke-opacity: 0.3;
+  stroke-width: 0.02;
+}
+.map .start {
+  fill: var(--marigold);
+}
+.map .thing {
+  cursor: grab;
+  fill: #c9a77c;
+  stroke: transparent;
+  stroke-width: 0.05;
+  outline: none;
+}
+.map .ball,
+.map .gate {
+  fill: #e8734a;
+}
+.map .ramp,
+.map .stairs {
+  fill: #8b9d77;
+}
+.map .ice {
+  fill: #bfe6f2;
+}
+.map .picked {
+  stroke: var(--chalk);
+}
+.scores {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.scores th,
+.scores td {
+  padding: 0.25rem 0;
+  font-weight: 400;
+  text-align: left;
+}
+.scores td,
+.scores thead th + th {
+  padding-left: 1rem;
+  text-align: right;
+}
+.scores tbody th {
+  color: var(--chalk-soft);
+}
+.scores .total > *,
+.scores .group > * {
+  color: var(--chalk);
+  font-weight: 700;
+}
+.scores .group > * {
+  padding-top: 0.7rem;
+  border-top: 1px solid #1c4a40;
+}
+.scores .total td {
+  font-size: 1.6rem;
 }
 
 @media (max-width: 860px) {

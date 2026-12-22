@@ -1,5 +1,6 @@
 """Run a simulation in its own process, at real-time speed, so the app can never freeze it (or the reverse)."""
 
+import contextlib
 import math
 import multiprocessing as mp
 import threading
@@ -8,14 +9,12 @@ import traceback
 from collections.abc import Callable
 from multiprocessing.connection import Connection
 
-COMMANDS = ("pause", "resume", "restart")
-STEER_LIMITS = (
-    1.0,
-    1.0,
-    0.5,
-)  # forward m/s, sideways m/s, turning rad/s: the range used in training
+from .robots import load_robot
+
+COMMANDS = ("pause", "resume", "restart", "heal")
 GET_UP_AFTER = 2.0  # seconds on the ground before starting again
 STATUS_EVERY = 5  # frames between status messages: 10 per second
+SILENCE = 12.0  # seconds without news before we decide the simulation hangs
 _STARTING = {
     "state": "starting",
     "message": "Starting the simulation",
@@ -24,155 +23,275 @@ _STARTING = {
     "brain": None,
     "problem": None,
 }
+_MOVING = {"legs": "walking", "wheels": "driving", "rotors": "flying"}
 
 
-def _describe(sim, paused: bool, speed: float, brain: dict, walking: float, problem) -> dict:
-    s = sim.status()
-    forward, sideways, turn = sim.command
-    if s.fallen:
-        state, message = "fallen", f"{sim.robot.name} has fallen over"
-    elif (forward or sideways) and brain["learned"] and abs(walking) > 0.1:
-        state, message = "walking", f"{sim.robot.name} is walking"
-    elif turn and brain["learned"] and not all(s.feet_down):
-        state, message = "walking", f"{sim.robot.name} is turning"
-    elif all(s.feet_down) and s.tilt_degrees < 5:
-        state, message = "standing", f"{sim.robot.name} is standing"
-    else:
-        state, message = "moving", f"{sim.robot.name} is finding its balance"
-    return {
-        "state": state,
-        "message": message,
-        "paused": paused,
-        "time": s.time,
-        "height": s.height,
-        "tilt_degrees": s.tilt_degrees,
-        "feet_down": list(s.feet_down),
-        "speed": speed,  # 1.0 means real time
-        "brain": brain,
-        "asked": list(sim.command),
-        "walking_speed": walking,  # forward m/s, averaged over about half a second
-        "problem": problem,
-    }
+class Player:
+    """One machine being watched, with everything needed to describe it."""
+
+    def __init__(self, sim, brain: dict):
+        self.sim, self.brain = sim, brain
+        self.speed = self.down_for = 0.0
+
+    def step(self) -> None:
+        sim = self.sim
+        sim.step()
+        self.speed += (sim.body_velocity()[0] - self.speed) * 0.04
+        self.down_for = self.down_for + sim.decision_seconds if sim.status().fallen else 0.0
+        if self.down_for > GET_UP_AFTER:
+            self.restart()
+
+    def restart(self) -> None:
+        self.sim.reset()
+        self.speed = self.down_for = 0.0
+
+    def describe(self) -> dict:
+        sim, s, name = self.sim, self.sim.status(), self.sim.robot.name
+        forward, sideways, turn = sim.command
+        can_steer, kind = self.brain["steers"], sim.robot.kind
+        if s.fallen:
+            state = "fallen"
+            message = f"{name} has crashed" if sim.robot.flies else f"{name} has fallen over"
+        elif (forward or sideways) and can_steer and abs(self.speed) > 0.1:
+            state, message = "walking", f"{name} is {_MOVING[kind]}"
+        elif turn and can_steer and (kind != "legs" or not all(s.feet_down)):
+            state, message = "walking", f"{name} is turning"
+        elif sim.robot.flies:
+            state, message = "standing", f"{name} is hovering"
+        elif all(s.feet_down) and s.tilt_degrees < 5:
+            state, message = "standing", f"{name} is standing"
+        else:
+            state, message = "moving", f"{name} is finding its balance"
+        return {
+            "state": state,
+            "message": message,
+            "robot": sim.robot.id,
+            "height": s.height,
+            "tilt_degrees": s.tilt_degrees,
+            "feet_down": list(s.feet_down),
+            "walking_speed": self.speed,  # forward m/s, averaged over about half a second
+            "brain": self.brain,
+        }
 
 
-def _run(robot: str, pipe: Connection) -> None:
+def _run(stage: dict, pipe: Connection) -> None:
     import torch
 
-    from .brains import StandBrain  # imported here: only the child needs the engine
-    from .learned import LearnedBrain
-    from .robots import load_robot
+    from .library import open_brain  # imported here: only the child needs the engine
     from .simulation import Simulation
     from .view import pack_frame
+    from .worlds import World
 
     torch.set_num_threads(1)  # one small brain runs faster without sharing the work
+
+    def player(brain: dict) -> Player:
+        brain = dict(brain)
+        path = brain.pop("path")
+        sim = Simulation(stage["robot"], open_brain(path, stage["robot"]), world)
+        return Player(sim, brain)
+
     try:
-        sim = Simulation(robot, StandBrain(len(load_robot(robot).motors)))
-        brain = {"id": "stand", "label": "Standing rule", "learned": False}
-        paused, seq, speed, walking, down_for, problem = False, 0, 1.0, 0.0, 0.0, None
-        due = mark = time.perf_counter()
-        mark_time = sim.data.time
+        world = World.from_dict(stage["world"])
+        players = [player(stage["brain"])]
+        command, weak, grip = (0.0, 0.0, 0.0), {}, world.grip
+        paused, seq, speed, problem = False, 0, 1.0, stage.get("problem")
+        due = mark = last_sent = time.perf_counter()
+        mark_time = 0.0
 
         def send(with_status: bool) -> None:
-            pipe.send(pack_frame(seq, sim))
+            nonlocal last_sent
+            last_sent = time.perf_counter()
+            pipe.send(pack_frame(seq, stage["version"], [p.sim for p in players]))
             if with_status:
-                pipe.send(_describe(sim, paused, speed, brain, walking, problem))
+                first, *others = [p.describe() for p in players]
+                pipe.send(
+                    first
+                    | {
+                        "paused": paused,
+                        "time": players[0].sim.data.time,
+                        "speed": speed,  # 1.0 means real time
+                        "asked": list(command),
+                        "problem": problem,
+                        "weak": weak,
+                        "grip": grip,
+                        "target_height": players[0].sim.target_height,
+                        "rival": others[0] if others else None,
+                        "scene": stage["version"],
+                    }
+                )
 
         send(True)
         while True:
             changed = False
             while pipe.poll(0.05 if paused else 0):
-                (command, value), changed = pipe.recv(), True
-                if command == "restart":
-                    sim.reset()
-                elif command == "steer":
-                    sim.command = value
-                    continue  # nothing about the timing has changed
-                elif command == "brain":
+                (name, value), changed = pipe.recv(), True
+                sims = [p.sim for p in players]
+                if name == "stage":
                     try:
-                        path = value.pop("path")
-                        sim.brain = LearnedBrain.load(path) if path else StandBrain(sim.motors)
-                        brain, problem, walking = value, None, 0.0
-                        sim.reset()
-                    except (OSError, ValueError) as error:
-                        problem = f"Could not use '{value['label']}': {error}"
+                        stage, old = value, (stage, world, players)
+                        world = World.from_dict(stage["world"])
+                        brains = [stage["brain"], *([stage["rival"]] if stage["rival"] else [])]
+                        players = [player(b) for b in brains]
+                        weak, grip, problem = {}, world.grip, None
+                    except (OSError, ValueError, SyntaxError) as error:
+                        stage, world, players = old[0] | {"version": value["version"]}, *old[1:]
+                        problem = f"Could not use '{value['brain']['label']}': {error}"
+                        pipe.send(("refused", value["version"]))
+                    height = value.get("target_height")
+                    for p in players:
+                        p.sim.command = command
+                        p.sim.target_height = height or p.sim.robot.standing_height
+                elif name == "restart":
+                    for p in players:
+                        p.restart()
+                elif name == "steer":
+                    command = value
+                    for sim in sims:
+                        sim.command = value
+                    continue  # nothing about the timing has changed
+                elif name == "height":
+                    for sim in sims:
+                        sim.target_height = value
+                    continue
+                elif name == "shove":
+                    for sim in sims:
+                        sim.shove(*value)
+                    continue
+                elif name == "grip":
+                    grip = value
+                    for sim in sims:
+                        sim.set_grip(value)
+                elif name == "limb":
+                    limb, strength = value
+                    if limb in sims[0].robot.limbs:
+                        weak = {k: v for k, v in (weak | {limb: strength}).items() if v < 1}
+                        for sim in sims:
+                            sim.set_strength(limb, strength)
+                elif name == "heal":
+                    weak, grip = {}, world.grip
+                    for sim in sims:
+                        sim.heal()
+                        sim.set_grip(world.grip)
                 else:
-                    paused = command == "pause"
+                    paused = name == "pause"
                 due = mark = time.perf_counter()
-                mark_time = sim.data.time
+                mark_time = players[0].sim.data.time
             if not paused:
-                sim.step()
-                walking += (sim.body_velocity()[0] - walking) * 0.04
-                down_for = down_for + sim.decision_seconds if sim.status().fallen else 0.0
-                if down_for > GET_UP_AFTER:
-                    sim.reset()
-                    walking = down_for = 0.0
+                for p in players:
+                    p.step()
+            lead = players[0].sim
             if changed or not paused:
                 seq += 1
                 now = time.perf_counter()
                 if now - mark >= 1:
-                    speed = (sim.data.time - mark_time) / (now - mark)
-                    mark, mark_time = now, sim.data.time
+                    speed = max(0.0, (lead.data.time - mark_time) / (now - mark))
+                    mark, mark_time = now, lead.data.time
                 send(changed or seq % STATUS_EVERY == 0)
+            elif time.perf_counter() - last_sent > 1:
+                send(True)  # show that we are still alive
             if not paused:
-                due += sim.decision_seconds
+                due += lead.decision_seconds
                 wait = due - time.perf_counter()
                 if wait > 0:
                     time.sleep(wait)
                 elif wait < -0.25:  # too slow to catch up: run slower than real time instead
                     due = time.perf_counter()
-    except (BrokenPipeError, EOFError, OSError, KeyboardInterrupt):
+    except (BrokenPipeError, EOFError, KeyboardInterrupt):
         pass  # the app closed
     except Exception as error:  # noqa: BLE001 - whatever went wrong, tell the user instead of vanishing
         traceback.print_exc()
-        pipe.send(
-            {
-                "state": "stopped",
-                "message": f"The simulation stopped. {error}",
-                "paused": True,
-                "time": 0.0,
-                "brain": None,
-                "problem": None,
-            }
-        )
+        with contextlib.suppress(OSError):
+            pipe.send(
+                {**_STARTING, "state": "stopped", "message": f"The simulation stopped. {error}"}
+            )
 
 
 class PlaySession:
-    """The app's handle on the simulation process. Always holds only the newest frame."""
+    """The app's handle on the simulation process. Always holds only the newest frame.
+
+    Brains can contain code written by the user, which only ever runs in that process. If it crashes
+    or hangs, the process is replaced and the machine goes back to its resting brain.
+    """
 
     def __init__(self, robot: str):
-        self.robot = robot
+        self.stage = {
+            "robot": robot,
+            "world": {},
+            "brain": dict(REST),
+            "rival": None,
+            "version": 1,
+        }
         self.frame: bytes | None = None
         self.status: dict = dict(_STARTING)
         self.process: mp.process.BaseProcess | None = None
         self._pipe: Connection | None = None
         self._stopping = False
         self._listeners: set[Callable[[], None]] = set()
+        self._news = time.monotonic()
+        self._lock = threading.RLock()
+        self._works = dict(self.stage)  # the last setup that was seen running
 
     def start(self) -> None:
+        self._launch()
+        threading.Thread(target=self._watch, daemon=True).start()
+
+    def _launch(self) -> None:
         context = mp.get_context("spawn")
+        self._news = time.monotonic() + 20  # opening everything the first time is slow
         self._pipe, child = context.Pipe()
-        self.process = context.Process(target=_run, args=(self.robot, child), daemon=True)
+        self.process = context.Process(target=_run, args=(self.stage, child), daemon=True)
         self.process.start()
         child.close()
-        threading.Thread(target=self._read, daemon=True).start()
+        threading.Thread(target=self._read, args=(self._pipe,), daemon=True).start()
 
-    def _read(self) -> None:
+    def _read(self, pipe: Connection) -> None:
         try:
             while True:
-                message = self._pipe.recv()
+                message = pipe.recv()
+                if pipe is not self._pipe:
+                    return
+                self._news = time.monotonic()
                 if isinstance(message, bytes):
                     self.frame = message
+                elif isinstance(message, tuple):
+                    with self._lock:
+                        if message[1] == self.stage["version"]:
+                            self.stage = self._works | {"version": message[1]}
+                    continue
                 else:
                     self.status = message
+                    if message.get("scene") == self.stage["version"]:
+                        self._works = dict(self.stage)
                 self._notify()
         except (EOFError, OSError):
-            if not self._stopping and self.status["state"] != "stopped":
-                self.status = {
-                    **self.status,
-                    "state": "stopped",
-                    "message": "The simulation stopped unexpectedly. Restart the app to continue.",
-                }
-                self._notify()
+            pass
+
+    def _watch(self) -> None:
+        """Replace the simulation if it died or hangs."""
+        while not self._stopping:
+            time.sleep(0.25)
+            with self._lock:
+                if self._stopping:
+                    return
+                dead = not self.process.is_alive()
+                if not dead and time.monotonic() - self._news < SILENCE:
+                    continue
+                self._replace(dead)
+
+    def _replace(self, dead: bool) -> None:
+        label, resting = self.stage["brain"]["label"], self.stage["brain"]["path"] is None
+        reason = self.status["message"] if self.status["state"] == "stopped" else ""
+        if resting and self.status["state"] == "stopped" and self.stage["world"] == {}:
+            return  # even the simplest setup fails, so trying again won't help
+        what = "stopped with an error" if dead else "took too long to answer"
+        self.stage |= {"brain": dict(REST), "rival": None, "version": self.stage["version"] + 1}
+        self.stage["problem"] = f"'{label}' {what}, so it was switched off. {reason}".strip()
+        if resting:
+            self.stage["world"] = {}
+        self._kill()
+        self.status = dict(_STARTING)
+        self._notify()
+        self._launch()
 
     def subscribe(self, listener: Callable[[], None]) -> Callable[[], None]:
         """Call `listener` (from another thread) whenever there is news. Returns a function to stop."""
@@ -192,30 +311,63 @@ class PlaySession:
         self._send(name)
 
     def steer(self, forward: float, sideways: float, turn: float) -> None:
-        asked = (float(forward), float(sideways), float(turn))
-        if not all(map(math.isfinite, asked)):
-            raise ValueError("Steering needs ordinary numbers.")
-        self._send(
-            "steer",
-            tuple(max(-m, min(m, v)) for v, m in zip(asked, STEER_LIMITS, strict=True)),
-        )
+        limits = load_robot(self.stage["robot"]).steer_limits
+        asked = _numbers(forward, sideways, turn)
+        self._send("steer", tuple(max(-m, min(m, v)) for v, m in zip(asked, limits, strict=True)))
 
-    def use_brain(self, id: str, label: str, path: str | None) -> None:
-        """Swap the brain and start again. No path means the built-in standing rule."""
-        self._send("brain", {"id": id, "label": label, "learned": path is not None, "path": path})
+    def height(self, metres: float) -> None:
+        self._send("height", max(0.3, min(3.0, *_numbers(metres))))
+
+    def shove(self, sideways: float, forward: float) -> None:
+        self._send("shove", tuple(max(-4.0, min(4.0, v)) for v in _numbers(sideways, forward)))
+
+    def grip(self, grip: float) -> None:
+        self._send("grip", max(0.02, min(2.0, *_numbers(grip))))
+
+    def limb(self, name: str, strength: float) -> None:
+        self._send("limb", (str(name), max(0.0, min(1.0, *_numbers(strength)))))
+
+    def set_stage(self, **changes) -> int:
+        """Change the machine, world, brain or rival. Returns the version of the new scene."""
+        with self._lock:
+            self.stage.pop("problem", None)
+            self.stage |= changes | {"version": self.stage["version"] + 1}
+            self._send("stage", dict(self.stage))
+            return self.stage["version"]
+
+    def use_brain(self, id: str, label: str, path: str | None, **more) -> None:
+        """Swap the brain and start again. No path means the machine's resting brain."""
+        self.set_stage(brain=brain_choice(id, label, path, **more))
 
     def _send(self, command: str, value=None) -> None:
-        try:
+        with contextlib.suppress(OSError):  # already stopped, and the status says so
             self._pipe.send((command, value))
-        except OSError:
-            pass  # already stopped, and the status says so
+
+    def _kill(self) -> None:
+        self._pipe.close()
+        self.process.join(timeout=2 if self._stopping else 0.2)
+        if self.process.is_alive():
+            self.process.terminate()
+            self.process.join(timeout=2)
 
     def stop(self) -> None:
         self._stopping = True
-        if self._pipe:
-            self._pipe.close()
-        if self.process:
-            self.process.join(timeout=2)
-            if self.process.is_alive():
-                self.process.terminate()
-                self.process.join(timeout=2)
+        with self._lock:
+            if self.process:
+                self._kill()
+
+
+def _numbers(*values) -> tuple[float, ...]:
+    found = tuple(float(v) for v in values)
+    if not all(map(math.isfinite, found)):
+        raise ValueError("These must be ordinary numbers.")
+    return found
+
+
+def brain_choice(id: str, label: str, path: str | None, steers: bool | None = None) -> dict:
+    steers = path is not None if steers is None else steers
+    learned = path is not None and str(path).endswith(".pt")
+    return {"id": id, "label": label, "path": path, "learned": learned, "steers": steers}
+
+
+REST = brain_choice("stand", "Resting rule", None)

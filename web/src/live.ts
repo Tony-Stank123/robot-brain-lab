@@ -4,22 +4,40 @@ import { FrameBuffer, parseFrame } from "./frames";
 export interface Status {
   state: "starting" | "standing" | "walking" | "moving" | "fallen" | "stopped" | "lost";
   message: string;
+  robot?: string;
   paused: boolean;
   time: number;
   height?: number;
   tilt_degrees?: number;
   feet_down?: boolean[];
   speed?: number;
-  brain?: { id: string; label: string; learned: boolean } | null;
+  brain?: Brain | null;
   asked?: [number, number, number]; // forward m/s, sideways m/s, turning rad/s
   walking_speed?: number;
   problem?: string | null;
+  weak?: Record<string, number>; // strength of each damaged limb, 0 to 1
+  grip?: number;
+  target_height?: number;
+  rival?: Status | null; // the second machine in the Arena
+  scene?: number;
+}
+
+export interface Brain {
+  id: string;
+  label: string;
+  learned: boolean;
+  steers: boolean;
 }
 
 export type Message =
-  | { command: "pause" | "resume" | "restart" }
+  | { command: "pause" | "resume" | "restart" | "heal" }
   | { steer: [forward: number, sideways: number, turn: number] }
-  | { brain: string };
+  | { brain: string }
+  | { rival: string | null }
+  | { shove: [sideways: number, forward: number] }
+  | { grip: number }
+  | { limb: [name: string, strength: number] }
+  | { height: number };
 
 export const seconds = () => performance.now() / 1000;
 

@@ -1,4 +1,4 @@
-"""Command line: `robotlab serve`, `stand`, `train`, `resume`, `eval` and `doctor`."""
+"""The `robotlab` command line."""
 
 import argparse
 import socket
@@ -38,19 +38,18 @@ def serve(port: int, open_browser: bool) -> int:
 
 
 def stand(robot: str, seconds: float) -> int:
-    """The same standing dog without a browser. Exit code 0 means it is still up."""
-    from .brains import StandBrain
+    """A machine at rest, without a browser. Exit code 0 means it is still up."""
+    from .library import rest_brain
     from .physics import physics_hash
-    from .robots import load_robot
     from .simulation import Simulation
 
-    sim = Simulation(robot, StandBrain(len(load_robot(robot).motors)))
+    sim = Simulation(robot, rest_brain(robot))
     for _ in range(round(seconds / sim.decision_seconds)):
         sim.step()
     s = sim.status()
     print(f"{sim.robot.name}, {s.time:.1f} s simulated, physics {physics_hash(sim.model)}")
     print(
-        f"height {s.height * 100:.1f} cm, tilt {s.tilt_degrees:.1f} degrees, feet down {sum(s.feet_down)} of 4"
+        f"height {s.height * 100:.1f} cm, tilt {s.tilt_degrees:.1f} degrees, touching the ground {sum(s.feet_down)} of {len(s.feet_down)}"
     )
     print("Fell over." if s.fallen else "Still standing.")
     return 1 if s.fallen else 0
@@ -114,12 +113,34 @@ def doctor() -> int:
     return 1 if problems else 0
 
 
-def evaluate(path: str, suite_name: str, video: str | None) -> int:
+def torture(path: str) -> int:
+    """Shoves, slippery floors, broken parts and obstacles, the same for every brain."""
+    from .learned import LearnedBrain
+    from .library import open_brain
+    from .runs import write_json
+    from .torture import torture as run_torture
+
+    try:
+        robot = LearnedBrain.load(Path(path)).info["robot"]
+        result = run_torture(open_brain(path, robot), robot)
+    except (OSError, ValueError) as e:
+        print(e)
+        return 1
+    print(f"{result['suite']}: {result['score']} out of 100")
+    for group in result["groups"]:
+        print(f"\n{group['name']}: {group['score']}")
+        for r in group["results"]:
+            print(f"  {r['label']:24s} kept going {r['kept_going']} of {r['trials']}")
+    write_json(Path(path).with_name(f"{Path(path).stem}.{result['suite']}.json"), result)
+    return 0
+
+
+def evaluate(path: str, suite_name: str | None, video: str | None) -> int:
     """Judge a trained brain. Exit code 0 means it passed."""
     import dataclasses
     import json
 
-    from .evaluate import SUITES
+    from .evaluate import SUITES, suite_for
     from .evaluate import evaluate as run_suite
     from .learned import LearnedBrain
     from .physics import physics_hash
@@ -134,7 +155,8 @@ def evaluate(path: str, suite_name: str, video: str | None) -> int:
     except ValueError as e:
         print(e)
         return 1
-    robot, suite = brain.info["robot"], SUITES[suite_name]
+    robot = brain.info["robot"]
+    suite = SUITES[suite_name] if suite_name else suite_for(robot)
     physics = physics_hash(load_robot(robot).build_model())
     if brain.info.get("physics") not in (None, physics):
         print("Warning: this brain was trained with different physics settings.")
@@ -190,9 +212,15 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("doctor", help="check that this computer is ready to train")
     p = commands.add_parser("eval", help="test a trained brain")
     p.add_argument("brain", help="brain file, such as runs/.../brain.pt")
-    p.add_argument("--suite", default="walk-flat@1", choices=["walk-flat@1"])
+    p.add_argument(
+        "--suite", choices=["walk-flat@1", "move@1"], help="default: the one for its machine"
+    )
     p.add_argument("--video", help="also save a video of trial 1, such as walk.mp4")
+    p = commands.add_parser("torture", help="shoves, ice, broken parts and obstacles")
+    p.add_argument("brain", help="brain file, such as runs/.../brain.pt")
     args = parser.parse_args(argv)
+    if args.command == "torture":
+        return torture(args.brain)
     if args.command == "train":
         return train(args.config, args.seed, args.steps, args.runs)
     if args.command == "resume":

@@ -10,9 +10,8 @@ from dataclasses import dataclass
 import numpy as np
 
 from .brains import Brain
+from .robots import load_robot
 from .simulation import Simulation, Start
-
-FOOT_NAMES = {"FR": "front right", "FL": "front left", "RR": "rear right", "RL": "rear left"}
 
 
 @dataclass(frozen=True)
@@ -35,7 +34,24 @@ class Suite:
 
 
 WALK_FLAT = Suite("walk-flat@1", (0.5, 0.0, 0.0), 10.0, trials=10, needed=9, tolerance=0.15, seed=1)
-SUITES = {s.name: s for s in (WALK_FLAT,)}
+# For machines without feet, there is nothing to say about steps. Did it go where it was told?
+MOVE = Suite(
+    "move@1",
+    (0.5, 0.0, 0.0),
+    10.0,
+    trials=10,
+    needed=9,
+    tolerance=0.15,
+    seed=1,
+    min_lifts_per_second=0,
+    max_foot_slip=math.inf,
+    min_height=0,
+)
+SUITES = {s.name: s for s in (WALK_FLAT, MOVE)}
+
+
+def suite_for(robot: str) -> Suite:
+    return WALK_FLAT if load_robot(robot).id == "unitree_go1" else MOVE
 
 
 @dataclass(frozen=True)
@@ -57,7 +73,7 @@ class Trial:
 class Report:
     suite: Suite
     trials: tuple[Trial, ...]
-    feet: tuple[str, ...] = ("FR", "FL", "RR", "RL")
+    feet: tuple[str, ...] = ("front right", "front left", "rear right", "rear left")
 
     @property
     def successes(self) -> int:
@@ -75,7 +91,7 @@ class Report:
             self.feet, np.mean([t.lifts_per_second for t in self.trials], axis=0), strict=True
         ):
             if rate < s.min_lifts_per_second:
-                found.append(f"The {FOOT_NAMES[foot]} foot hardly steps ({rate:.1f} per second).")
+                found.append(f"The {foot} foot hardly steps ({rate:.1f} per second).")
         if (
             share := np.mean([t.body_contact_share for t in self.trials])
         ) > s.max_body_contact_share:
@@ -91,12 +107,12 @@ class Report:
         return self.follows_command and not self.problems
 
 
-def start_for(suite: Suite, trial: int, motors: int) -> Start:
+def start_for(suite: Suite, trial: int, joints: int) -> Start:
     """A slightly different start for each trial, and always the same one for that trial."""
     rng = np.random.default_rng([suite.seed, trial])
     return Start(
         yaw=rng.uniform(-math.pi, math.pi),
-        joint_offsets=rng.uniform(-0.1, 0.1, motors),
+        joint_offsets=rng.uniform(-0.1, 0.1, joints),
         lift=rng.uniform(0.01, 0.04),
         velocity=tuple(rng.uniform(-0.2, 0.2, 2)),
     )
@@ -105,7 +121,7 @@ def start_for(suite: Suite, trial: int, motors: int) -> Start:
 def run_trial(
     sim: Simulation, suite: Suite, trial: int, on_step: Callable[[Simulation], None] | None = None
 ) -> Trial:
-    sim.reset(start_for(suite, trial, sim.motors))
+    sim.reset(start_for(suite, trial, len(sim.robot.joints)))
     sim.command = suite.command
     dt, start = sim.decision_seconds, sim.data.xpos[sim.trunk, :2].copy()
     speeds, heights, slips, down, body_contacts, work, fell = [], [], [], [], [], 0.0, False
@@ -156,7 +172,8 @@ def _count_steps(down: np.ndarray) -> list[int]:
     return steps
 
 
-def evaluate(brain: Brain, robot: str, suite: Suite = WALK_FLAT) -> Report:
+def evaluate(brain: Brain, robot: str, suite: Suite | None = None) -> Report:
+    suite = suite or suite_for(robot)
     sim = Simulation(robot, brain)
     trials = tuple(run_trial(sim, suite, i) for i in range(suite.trials))
-    return Report(suite, trials, sim.robot.feet)
+    return Report(suite, trials, sim.robot.foot_names)

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { ask, isActive, usePolled, type Run, type RunSummary, type Setup } from "./api";
+import { ask, isActive, runName, usePolled, type Run, type RunSummary, type Setup } from "./api";
 import { Chart } from "./Chart";
+import { Slider } from "./ui";
 import { duration, millions, minutesAt, timeLeft } from "./chart-maths";
 
 interface Props {
@@ -313,49 +314,4 @@ function outcome(r: RunSummary): string {
   if (isActive(r.state)) return "Training now";
   const walks = r.first_walk_steps !== null ? "learned to walk" : "no walking test passed";
   return `${TITLES[r.state]}, ${millions(r.steps_done)} steps, ${walks}`;
-}
-
-/** 2026-12-23_004345_walk_s1 becomes "23 Dec, 00:43". */
-function runName(id: string): string {
-  const m = /^(\d{4})-(\d\d)-(\d\d)_(\d\d)(\d\d)/.exec(id);
-  if (!m) return id;
-  const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return `${date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${m[4]}:${m[5]}`;
-}
-
-interface SliderProps {
-  plain: string;
-  help: string;
-  technical: string;
-  min: number;
-  max: number;
-  step: number;
-  default: number;
-  unit: string;
-  value: number;
-  onChange: (value: number) => void;
-}
-
-function Slider({ plain, help, technical, min, max, step, unit, value, onChange }: SliderProps) {
-  return (
-    <label className="slider">
-      <span>
-        <dfn title={technical}>{plain}</dfn>
-        <output>
-          {value}
-          {unit}
-        </output>
-      </span>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        style={{ "--fill": `${((value - min) / (max - min)) * 100}%` } as React.CSSProperties}
-        onChange={(e) => onChange(Number(e.target.value))}
-      />
-      <small>{help}</small>
-    </label>
-  );
 }

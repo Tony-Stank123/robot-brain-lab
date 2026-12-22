@@ -164,6 +164,7 @@ class TrainingJobs:
         return {
             "id": name,
             "name": config.name,
+            "robot": config.robot,
             "seed": config.seed,
             "goals": config.goals,
             "state": state,
@@ -181,6 +182,9 @@ class TrainingJobs:
             "tests": tests,
             "checkpoints": checkpoints,
         }
+
+    def robot_of(self, name: str) -> str:
+        return load_config(self._folder(name)).robot
 
     def brain_file(self, name: str, steps: int) -> Path:
         path = self._folder(name) / "checkpoints" / f"step_{int(steps):010d}.pt"

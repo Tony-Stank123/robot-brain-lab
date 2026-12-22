@@ -9,10 +9,11 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from ..base import PREFIX, Robot
+from ..base import Robot
 
 FOLDER = Path(__file__).parent
-LEGS = ("FR", "FL", "RR", "RL")  # front right, front left, rear right, rear left
+LEGS = ("FR", "FL", "RR", "RL")
+LEG_NAMES = ("front right", "front left", "rear right", "rear left")
 MOTORS = tuple(f"{leg}_{part}_joint" for leg in LEGS for part in ("hip", "thigh", "calf"))
 
 # Motors act like springs pulling each joint to its target angle: 10 Hz, heavily damped.
@@ -48,7 +49,7 @@ ACTION_SCALE = np.array(
 STANDING_HEIGHT = 0.278
 
 
-def build_model() -> mujoco.MjModel:
+def build_spec() -> mujoco.MjSpec:
     robot = mujoco.MjSpec.from_file(str(FOLDER / "go1.xml"))
     for geom in robot.geoms:
         if not geom.name:
@@ -76,14 +77,10 @@ def build_model() -> mujoco.MjModel:
         actuator.ctrllimited = False
         actuator.forcelimited = True
         actuator.forcerange = [-motor["torque"], motor["torque"]]
+    return robot
 
-    world = mujoco.MjSpec()
-    ground = world.worldbody.add_body(name="terrain")
-    ground.add_geom(name="terrain", type=mujoco.mjtGeom.mjGEOM_PLANE, size=[0, 0, 0.01])
-    world.attach(robot, prefix=PREFIX, frame=world.worldbody.add_frame())
-    model = world.compile()
 
-    opt = model.opt
+def set_options(opt: mujoco.MjOption) -> None:
     opt.timestep = 0.005
     opt.integrator = mujoco.mjtIntegrator.mjINT_IMPLICITFAST
     opt.cone = mujoco.mjtCone.mjCONE_ELLIPTIC
@@ -91,7 +88,6 @@ def build_model() -> mujoco.MjModel:
     opt.jacobian = mujoco.mjtJacobian.mjJAC_AUTO
     opt.iterations, opt.ls_iterations, opt.ccd_iterations = 10, 20, 50
     opt.tolerance, opt.ls_tolerance, opt.impratio = 1e-8, 0.01, 10
-    return model
 
 
 GO1 = Robot(
@@ -105,13 +101,22 @@ GO1 = Robot(
     ),
     folder=FOLDER,
     motors=MOTORS,
+    joints=MOTORS,
     feet=LEGS,
+    foot_geoms=tuple(f"{leg}_foot_collision" for leg in LEGS),
+    foot_names=LEG_NAMES,
+    limbs={
+        name: tuple(m for m in MOTORS if m.startswith(leg))
+        for leg, name in zip(LEGS, LEG_NAMES, strict=True)
+    },
     trunk="trunk",
     standing_pose=STANDING_POSE,
     action_scale=ACTION_SCALE,
     substeps=4,
     standing_height=STANDING_HEIGHT,
-    build_model=build_model,
+    build_spec=build_spec,
+    set_options=set_options,
+    beam_drop=0.15,
     pretrained=(
         "Trained before you opened the app: 30 million steps, about 11 minutes on a laptop graphics "
         "card. It passed the walking test in 10 of 10 trials."

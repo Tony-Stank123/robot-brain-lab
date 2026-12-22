@@ -1,0 +1,28 @@
+name = "Rover"
+version = 1
+kind = "wheels"
+model = "rover.xml"
+body = "body"
+height = 0.12
+licence = "Part of this project"
+citation = "Made for Robot Brain Lab. A generic design, not a copy of a real product."
+
+[motors]
+order = ["wheel_FR", "wheel_FL", "wheel_RR", "wheel_RL"]
+offset = 0.0
+scale = 5.0              # wheel speed in rad/s per 1.0 of action
+
+[ground]                 # parts meant to touch the floor, and their names in plain words
+"front right" = "tyre_FR"
+"front left" = "tyre_FL"
+"rear right" = "tyre_RR"
+"rear left" = "tyre_RL"
+
+[limbs]
+"front right wheel" = ["wheel_FR"]
+"front left wheel" = ["wheel_FL"]
+"rear right wheel" = ["wheel_RR"]
+"rear left wheel" = ["wheel_RL"]
+
+[steering]
+limits = [1.0, 0.0, 1.0] # its wheels can't go sideways

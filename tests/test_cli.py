@@ -6,7 +6,7 @@ from robotlab.cli import main
 def test_stand_runs_headless_and_reports_success(capsys):
     assert main(["stand", "--seconds", "2"]) == 0
     out = capsys.readouterr().out
-    assert "Still standing" in out and "feet down 4 of 4" in out
+    assert "Still standing" in out and "touching the ground 4 of 4" in out
 
 
 def test_busy_port_gives_advice_instead_of_a_crash(capsys):
@@ -40,3 +40,15 @@ def test_eval_reports_failure_in_plain_words_and_exit_code(capsys, tmp_path):
 def test_eval_of_a_missing_file_is_explained(capsys):
     assert main(["eval", "nope.pt"]) == 1
     assert "nope.pt" in capsys.readouterr().out
+
+
+def test_torture_prints_a_score_and_saves_it(capsys, tmp_path):
+    import shutil
+
+    from robotlab.robots import load_robot
+
+    shutil.copy(load_robot("unitree_go1").pretrained_path, tmp_path / "dog.pt")
+    assert main(["torture", str(tmp_path / "dog.pt")]) == 0
+    out = capsys.readouterr().out
+    assert "out of 100" in out and "limp rear left" in out
+    assert (tmp_path / "dog.torture@1.json").exists()

@@ -1,16 +1,33 @@
-"""Robots by name. Version 1 ships one: the Unitree Go1."""
+"""Machines by name: the ones that ship with the app, and yours from the `machines` folder."""
+
+from functools import lru_cache
+from pathlib import Path
 
 from .base import Robot
+from .folder import MachineError, load_folder
 from .go1 import GO1
 
-_ROBOTS = {GO1.id: GO1}
+HERE = Path(__file__).parent
+YOURS = Path("machines")
+_SHIPPED = (GO1.id, "drone", "rover")
+
+
+@lru_cache
+def _shipped(name: str) -> Robot:
+    return GO1 if name == GO1.id else load_folder(HERE / name)
+
+
+def robot_names() -> list[str]:
+    yours = sorted(f.parent.name for f in YOURS.glob("*/machine.toml"))
+    return [*_SHIPPED, *(n for n in yours if n not in _SHIPPED)]
 
 
 def load_robot(name: str) -> Robot:
-    try:
-        return _ROBOTS[name]
-    except KeyError:
-        raise ValueError(f"Unknown robot {name!r}. Available: {', '.join(_ROBOTS)}") from None
+    if name in _SHIPPED:
+        return _shipped(name)
+    if name not in robot_names():
+        raise ValueError(f"Unknown robot {name!r}. Available: {', '.join(robot_names())}")
+    return load_folder(YOURS / name)
 
 
-__all__ = ["Robot", "load_robot"]
+__all__ = ["MachineError", "Robot", "load_folder", "load_robot", "robot_names"]

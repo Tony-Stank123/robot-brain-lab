@@ -42,7 +42,25 @@ def test_parts_put_feet_on_the_floor(sim):
 
 
 def test_frame_round_trip(sim):
-    frame = unpack_frame(pack_frame(7, sim))
-    assert frame["seq"] == 7
+    frame = unpack_frame(pack_frame(7, 3, [sim]))
+    assert frame["seq"] == 7 and frame["version"] == 3
     assert frame["time"] == pytest.approx(sim.data.time)
     np.testing.assert_allclose(frame["poses"][0, :3], sim.data.body("robot/trunk").xpos, atol=1e-6)
+
+
+def test_objects_and_simple_shapes_are_described():
+    from robotlab.brains import RestBrain
+    from robotlab.worlds import Object, World
+
+    rover = Simulation("rover", RestBrain(4), World((Object("ball", 1, 0, movable=True),)))
+    scene = scene_description(rover)
+    ball = next(p for p in scene["parts"] if p["object"])
+    assert ball["shape"] == "sphere" and ball["kind"] == "ball"
+    assert {p["shape"] for p in scene["parts"] if not p["object"]} == {"box", "cylinder"}
+    assert len(unpack_frame(pack_frame(1, 1, [rover]))["poses"]) == len(scene["bodies"])
+
+
+def test_a_rival_gets_its_own_lane(sim):
+    poses = unpack_frame(pack_frame(1, 1, [sim, sim]))["poses"]
+    half = len(poses) // 2
+    np.testing.assert_allclose(poses[0, 1] - poses[half, 1], 1.2, atol=1e-5)

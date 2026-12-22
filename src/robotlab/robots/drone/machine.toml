@@ -1,0 +1,22 @@
+name = "Quadcopter"
+version = 1
+kind = "rotors"          # legs, wheels or rotors
+model = "drone.xml"
+body = "body"            # the main body, whose movement counts
+height = 1.0             # metres above the floor at the start, and the height it tries to keep
+licence = "Part of this project"
+citation = "Made for Robot Brain Lab. A generic design, not a copy of a real product."
+
+[motors]                 # command = offset + scale * action
+order = ["rotor_FR", "rotor_FL", "rotor_RR", "rotor_RL"]
+offset = "hover"         # the push that exactly carries its weight
+scale = 0.6              # newtons per 1.0 of action
+
+[limbs]                  # what the torture test can break
+"front right rotor" = ["rotor_FR"]
+"front left rotor" = ["rotor_FL"]
+"rear right rotor" = ["rotor_RR"]
+"rear left rotor" = ["rotor_RL"]
+
+[steering]
+limits = [1.0, 1.0, 1.0] # forward m/s, sideways m/s, turning rad/s

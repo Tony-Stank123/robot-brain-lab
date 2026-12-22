@@ -126,3 +126,24 @@ dog each is thin evidence, so treat these as signs, not proof.
 
 A strong penalty from the first second makes standing still the best choice. Anything above 1x is now added gradually between
 12 and 20 million steps, after the dog has learned to walk.
+
+## 2026-12-23: Phase 4, torture tests, Arena, worlds and other machines
+
+**Built.** Two new screens. **World** has a map where you add boxes, balls, pillars, walls, ramps, stairs, ice and gates.
+**Test** has shoves, slippery floors, limp legs, an Arena for two brains side by side, and the fixed torture test. A drone and a
+rover can be picked too. They have no trained brain yet, so the rover stands still and the drone falls.
+
+**What the torture test measures.** Shoves of 1, 1.5 and 2 m/s, floors with grip 0.3, 0.1 and 0.05 plus a shove, each limb
+limp, and an obstacle course (gates for a drone). Three tries each. A try counts only if the machine stays up *and* keeps
+following orders, so a brain that stands still scores 0.
+
+**Result for the pre-trained dog: 44 of 100.** Shoves 78, slippery floor 100, broken parts 0, obstacles 0. It was only ever
+trained on flat ground with all four legs, so the zeros are expected. Three tries is a small number.
+
+**Problems found and fixed**
+
+- *Ice was too easy.* The first version only made the floor slippery, and the dog passed every time. The friction really was
+  0.05 and its feet did slip, so the result was true but told us nothing. Each icy try now includes a shove.
+- *The second dog in the Arena stood on the camera,* and the drone's camera looked over its head. Both were found by looking.
+
+**Not done.** The comparison of CPU and GPU physics still covers flat ground only.

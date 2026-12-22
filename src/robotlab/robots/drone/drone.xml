@@ -1,0 +1,34 @@
+<mujoco model="quadcopter">
+  <!-- A 0.5 kg quadcopter, 30 cm across. Each rotor pushes along its own axis and also twists the body a
+       little, in the direction opposite to its spin. That twist is how it turns. -->
+  <compiler angle="radian"/>
+  <default>
+    <default class="arm"><geom type="capsule" size="0.008" mass="0.02" rgba="0.15 0.2 0.3 1" group="1"/></default>
+    <default class="rotor"><geom type="cylinder" size="0.065 0.004" mass="0.02" rgba="0.97 0.72 0.2 1" group="1"/></default>
+  </default>
+  <worldbody>
+    <body name="body" pos="0 0 1">
+      <freejoint name="root"/>
+      <geom name="hull" type="box" size="0.06 0.04 0.022" mass="0.34" rgba="0.96 0.92 0.83 1" group="1"/>
+      <geom name="nose" type="sphere" size="0.016" pos="0.06 0 0" mass="0.001" rgba="0.15 0.2 0.3 1" group="1"/>
+      <geom name="arm_fr" class="arm" fromto="0 0 0 0.106 -0.106 0.01"/>
+      <geom name="arm_fl" class="arm" fromto="0 0 0 0.106 0.106 0.01"/>
+      <geom name="arm_rr" class="arm" fromto="0 0 0 -0.106 -0.106 0.01"/>
+      <geom name="arm_rl" class="arm" fromto="0 0 0 -0.106 0.106 0.01"/>
+      <geom name="disc_fr" class="rotor" pos="0.106 -0.106 0.022"/>
+      <geom name="disc_fl" class="rotor" pos="0.106 0.106 0.022"/>
+      <geom name="disc_rr" class="rotor" pos="-0.106 -0.106 0.022"/>
+      <geom name="disc_rl" class="rotor" pos="-0.106 0.106 0.022"/>
+      <site name="rotor_FR" pos="0.106 -0.106 0.022"/>
+      <site name="rotor_FL" pos="0.106 0.106 0.022"/>
+      <site name="rotor_RR" pos="-0.106 -0.106 0.022"/>
+      <site name="rotor_RL" pos="-0.106 0.106 0.022"/>
+    </body>
+  </worldbody>
+  <actuator>
+    <motor name="rotor_FR" site="rotor_FR" gear="0 0 1 0 0 0.016" ctrlrange="0 3" ctrllimited="true"/>
+    <motor name="rotor_FL" site="rotor_FL" gear="0 0 1 0 0 -0.016" ctrlrange="0 3" ctrllimited="true"/>
+    <motor name="rotor_RR" site="rotor_RR" gear="0 0 1 0 0 -0.016" ctrlrange="0 3" ctrllimited="true"/>
+    <motor name="rotor_RL" site="rotor_RL" gear="0 0 1 0 0 0.016" ctrlrange="0 3" ctrllimited="true"/>
+  </actuator>
+</mujoco>

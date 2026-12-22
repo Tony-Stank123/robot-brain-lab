@@ -1,4 +1,4 @@
-"""Turn a simulation into what a 3D viewer needs: shapes once, then body positions many times a second."""
+"""Turn a simulation into what a 3D viewer needs: shapes once, then positions many times a second."""
 
 import struct
 
@@ -8,41 +8,72 @@ import numpy as np
 from .robots.base import PREFIX
 from .simulation import Simulation
 
-VISUAL_GROUP = 2
-_HEADER = struct.Struct("<IId")  # frame number, unused, simulated time
+VISIBLE_GROUPS = (0, 1, 2)  # MuJoCo's own convention: groups 3 and up are for collisions only
+_HEADER = struct.Struct("<IId")  # frame number, scene version, simulated time
+_SHAPES = {
+    mujoco.mjtGeom.mjGEOM_SPHERE: "sphere",
+    mujoco.mjtGeom.mjGEOM_CAPSULE: "capsule",
+    mujoco.mjtGeom.mjGEOM_ELLIPSOID: "ellipsoid",
+    mujoco.mjtGeom.mjGEOM_CYLINDER: "cylinder",
+    mujoco.mjtGeom.mjGEOM_BOX: "box",
+    mujoco.mjtGeom.mjGEOM_MESH: "mesh",
+}
 
 
-def _robot_bodies(model: mujoco.MjModel) -> list[int]:
-    return [b for b in range(model.nbody) if model.body(b).name.startswith(PREFIX)]
+def shown_bodies(sim: Simulation) -> list[int]:
+    """The machine's bodies, main body first, then the objects around it."""
+    model = sim.model
+    names = [model.body(b).name for b in range(model.nbody)]
+    machine = [b for b, n in enumerate(names) if n.startswith(PREFIX)]
+    return machine + [b for b, n in enumerate(names) if n.startswith("object")]
 
 
-def scene_description(sim: Simulation) -> dict:
+def lane_gap(sim: Simulation) -> float:
+    """How far apart two machines are drawn in the Arena, in metres."""
+    return 3.0 if sim.world.objects else 1.2
+
+
+def scene_description(sim: Simulation, version: int = 1, lanes: int = 1) -> dict:
     model, robot = sim.model, sim.robot
-    bodies = _robot_bodies(model)
+    bodies = shown_bodies(sim)
     names = [model.body(b).name.removeprefix(PREFIX) for b in bodies]
     parts = []
     for g in range(model.ngeom):
-        if model.geom_group[g] != VISUAL_GROUP or model.geom_type[g] != mujoco.mjtGeom.mjGEOM_MESH:
+        shape = _SHAPES.get(model.geom_type[g])
+        body = int(model.geom_bodyid[g])
+        if model.geom_group[g] not in VISIBLE_GROUPS or shape is None or body not in bodies:
             continue
-        body = bodies.index(int(model.geom_bodyid[g]))
+        index = bodies.index(body)
+        mine = names[index].startswith("object")
         parts.append(
             {
-                "body": body,
-                "kind": names[body].split("_")[-1],
+                "body": index,
+                "kind": sim.world.objects[int(names[index][6:])].kind
+                if mine
+                else names[index].split("_")[-1],
+                "object": mine,
+                "shape": shape,
                 "mesh": int(model.geom_dataid[g]),
+                "size": model.geom_size[g].tolist(),
+                "colour": model.geom_rgba[g][:3].tolist(),
                 "pos": model.geom_pos[g].tolist(),
                 "quat": model.geom_quat[g].tolist(),  # w, x, y, z
             }
         )
     return {
+        "version": version,
+        "lanes": lanes,
+        "lane_gap": lane_gap(sim),
         "robot": {
             "id": robot.id,
             "name": robot.name,
+            "kind": robot.kind,
             "licence": robot.licence,
             "citation": robot.citation,
+            "height": robot.standing_height,
         },
         "bodies": names,
-        "feet": list(robot.feet),
+        "feet": list(robot.foot_names),
         "parts": parts,
     }
 
@@ -63,16 +94,22 @@ def mesh_bytes(model: mujoco.MjModel, mesh: int) -> bytes:
     return np.hstack([corners, corner_normals]).astype("<f4").tobytes()
 
 
-def pack_frame(seq: int, sim: Simulation) -> bytes:
-    bodies = _robot_bodies(sim.model)
-    poses = np.hstack([sim.data.xpos[bodies], sim.data.xquat[bodies]]).astype("<f4")
-    return _HEADER.pack(seq, 0, sim.data.time) + poses.tobytes()
+def pack_frame(seq: int, version: int, sims: list[Simulation]) -> bytes:
+    """Positions of every body, one machine after the other. Each one gets its own lane."""
+    lanes = []
+    for lane, sim in enumerate(sims):
+        bodies = shown_bodies(sim)
+        poses = np.hstack([sim.data.xpos[bodies], sim.data.xquat[bodies]])
+        poses[:, 1] -= lane * lane_gap(sim)
+        lanes.append(poses)
+    return _HEADER.pack(seq, version, sims[0].data.time) + np.vstack(lanes).astype("<f4").tobytes()
 
 
 def unpack_frame(frame: bytes) -> dict:
-    seq, _, time = _HEADER.unpack_from(frame)
+    seq, version, time = _HEADER.unpack_from(frame)
     return {
         "seq": seq,
+        "version": version,
         "time": time,
         "poses": np.frombuffer(frame, "<f4", offset=_HEADER.size).reshape(-1, 7),
     }

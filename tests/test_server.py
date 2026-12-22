@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from robotlab import server
 from robotlab.server import create_app
 from robotlab.view import unpack_frame
 
@@ -13,6 +14,7 @@ LIVE = "ws://127.0.0.1:8000/ws/view"  # in full, or the test client calls itself
 
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
+    server.WORLDS = tmp_path_factory.mktemp("worlds")
     web = tmp_path_factory.mktemp("web")
     (web / "index.html").write_text("<title>Robot Brain Lab</title>")
     return create_app(port=8000, web_dir=web, runs_dir=tmp_path_factory.mktemp("runs"))
@@ -158,3 +160,36 @@ def test_runs_list_and_missing_run(client):
 def test_other_websites_cannot_start_training(client):
     r = client.post("/api/runs", json={}, headers={"origin": "https://evil.example"})
     assert r.status_code == 403
+
+
+def test_machines_are_listed_with_what_can_break(client):
+    machines = {m["id"]: m for m in client.get("/api/machines").json()}
+    assert machines["unitree_go1"]["limbs"][0] == "front right"
+    assert machines["drone"]["kind"] == "rotors"
+
+
+def test_worlds_can_be_built_saved_and_refused(client):
+    assert "obstacles" in client.get("/api/worlds").json()["presets"]
+    before = client.get("/api/scene").json()["version"]
+    ball = {"objects": [{"kind": "ball", "x": 1, "y": 0, "movable": True}]}
+    assert client.post("/api/world", json=ball).status_code == 202
+    scene = client.get("/api/scene").json()
+    assert scene["version"] > before and scene["bodies"][-1] == "object0"
+    assert client.post("/api/worlds/My world", json=ball).status_code == 201
+    assert client.get("/api/worlds").json()["saved"]["My world"]["objects"][0]["kind"] == "ball"
+    bad = client.post("/api/world", json={"objects": [{"kind": "dragon", "x": 0, "y": 0}]})
+    assert bad.status_code == 422 and "dragon" in bad.json()["detail"]
+    assert client.post("/api/worlds/..%2Fescape", json=ball).status_code in (404, 422)
+    client.post("/api/world", json={})
+
+
+def test_torture_test_runs_and_is_remembered(client, app):
+    import time
+
+    assert client.post("/api/torture", json={"brains": ["nope/1"]}).status_code == 404
+    assert client.post("/api/torture", json={"brains": ["walker"]}).status_code == 202
+    end = time.monotonic() + 60
+    while (state := client.get("/api/torture").json())["running"]:
+        assert time.monotonic() < end
+        time.sleep(0.2)
+    assert 0 < state["results"]["unitree_go1:walker"]["score"] < 100

@@ -1,0 +1,29 @@
+<mujoco model="rover">
+  <!-- A 6 kg, four-wheeled rover. The wheels can't steer, so it turns by spinning one side faster. -->
+  <compiler angle="radian"/>
+  <default>
+    <default class="wheel">
+      <joint axis="0 1 0" damping="0.01" armature="0.002"/>
+      <geom type="cylinder" size="0.08 0.025" zaxis="0 1 0" mass="0.35" rgba="0.15 0.2 0.3 1" group="1"
+            friction="0.9 0.005 0.0001" condim="3" priority="1"/>
+    </default>
+  </default>
+  <worldbody>
+    <body name="body" pos="0 0 0.12">
+      <freejoint name="root"/>
+      <geom name="hull" type="box" size="0.2 0.12 0.045" mass="4.4" rgba="0.96 0.92 0.83 1" group="1"/>
+      <geom name="mast" type="cylinder" size="0.012 0.06" pos="0.1 0 0.1" mass="0.1" rgba="0.15 0.2 0.3 1" group="1"/>
+      <geom name="eye" type="box" size="0.02 0.045 0.018" pos="0.1 0 0.17" mass="0.1" rgba="0.97 0.72 0.2 1" group="1"/>
+      <body name="wheel_FR" pos="0.15 -0.16 -0.04"><joint name="wheel_FR" class="wheel"/><geom name="tyre_FR" class="wheel"/></body>
+      <body name="wheel_FL" pos="0.15 0.16 -0.04"><joint name="wheel_FL" class="wheel"/><geom name="tyre_FL" class="wheel"/></body>
+      <body name="wheel_RR" pos="-0.15 -0.16 -0.04"><joint name="wheel_RR" class="wheel"/><geom name="tyre_RR" class="wheel"/></body>
+      <body name="wheel_RL" pos="-0.15 0.16 -0.04"><joint name="wheel_RL" class="wheel"/><geom name="tyre_RL" class="wheel"/></body>
+    </body>
+  </worldbody>
+  <actuator>
+    <velocity name="wheel_FR" joint="wheel_FR" kv="0.6" forcerange="-3 3" forcelimited="true"/>
+    <velocity name="wheel_FL" joint="wheel_FL" kv="0.6" forcerange="-3 3" forcelimited="true"/>
+    <velocity name="wheel_RR" joint="wheel_RR" kv="0.6" forcerange="-3 3" forcelimited="true"/>
+    <velocity name="wheel_RL" joint="wheel_RL" kv="0.6" forcerange="-3 3" forcelimited="true"/>
+  </actuator>
+</mujoco>

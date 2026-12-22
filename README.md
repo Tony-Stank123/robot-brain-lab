@@ -2,8 +2,8 @@
 
 Design a brain for a simulated robot dog, train it to walk, and test it with shoves, ice and broken legs.
 
-**Status: Phase 3 of 7.** You can steer a walking Unitree Go1 in your browser, and train your own from the app or the
-command line. Torture tests come next.
+**Status: Phase 4 of 7.** You can steer a walking Unitree Go1 in your browser, train your own, build it an obstacle
+course, and find out what knocks it down.
 See [PLAN.md](PLAN.md) for the full plan and [LOG.md](LOG.md) for progress.
 
 Results come from simulation and may not transfer to a real robot.

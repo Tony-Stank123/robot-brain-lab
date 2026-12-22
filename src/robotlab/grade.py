@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .evaluate import WALK_FLAT, evaluate
+from .evaluate import evaluate, suite_for
 from .learned import LearnedBrain
 from .runs import read_rows, training_now
 
@@ -19,10 +19,11 @@ def grade_new(run: Path) -> int:
     waiting = [p for p in sorted((run / "checkpoints").glob("step_*.pt")) if _steps(p) not in done]
     for path in waiting:
         brain = LearnedBrain.load(path)
-        report = evaluate(brain, brain.info["robot"], WALK_FLAT)
+        suite = suite_for(brain.info["robot"])
+        report = evaluate(brain, brain.info["robot"], suite)
         row = {
             "steps": _steps(path),
-            "suite": WALK_FLAT.name,
+            "suite": suite.name,
             "successes": report.successes,
             "trials": len(report.trials),
             "falls": sum(t.fell for t in report.trials),

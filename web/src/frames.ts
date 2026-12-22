@@ -2,6 +2,7 @@
 
 export interface Frame {
   seq: number;
+  version: number; // which scene these poses belong to
   time: number; // simulated seconds
   poses: Float32Array; // per body: x, y, z, then rotation w, x, y, z
 }
@@ -13,6 +14,7 @@ export function parseFrame(data: ArrayBuffer): Frame {
   const view = new DataView(data);
   return {
     seq: view.getUint32(0, true),
+    version: view.getUint32(4, true),
     time: view.getFloat64(8, true),
     poses: new Float32Array(data, HEADER_BYTES),
   };
@@ -30,7 +32,7 @@ export class FrameBuffer {
 
   add(frame: Frame, now: number): void {
     const last = this.frames.at(-1);
-    if (last && frame.time < last.time) {
+    if (last && (frame.time < last.time || frame.version !== last.version)) {
       this.frames = []; // restarted
       this.offset = null;
     }
@@ -41,6 +43,10 @@ export class FrameBuffer {
         : this.offset + 0.1 * (offset - this.offset);
     this.frames.push(frame);
     if (this.frames.length > 12) this.frames.shift();
+  }
+
+  get version() {
+    return this.frames.at(-1)?.version ?? null;
   }
 
   sample(now: number): Float32Array | null {

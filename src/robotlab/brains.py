@@ -54,6 +54,20 @@ class StandBrain:
         return self._correction
 
 
+class RestBrain:
+    """Always rest: every motor keeps its resting command."""
+
+    def __init__(self, motors: int):
+        self.motors = motors
+
+    def reset(self, env_ids: Tensor | None = None) -> None:
+        pass
+
+    def act(self, obs: Observation) -> Tensor:
+        some = obs["gravity"]
+        return torch.zeros(some.shape[0], self.motors, device=some.device)
+
+
 def checked_act(brain: Brain, obs: Observation, motors: int) -> Tensor:
     """Ask a brain for an action and refuse it if it could break the simulation."""
     n = next(iter(obs.values())).shape[0]

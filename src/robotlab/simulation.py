@@ -1,4 +1,4 @@
-"""One robot, one brain, on the CPU. Used for playing and testing."""
+"""One machine, one brain, one world, on the CPU. Used for playing and testing."""
 
 import math
 from dataclasses import dataclass
@@ -10,8 +10,12 @@ import torch
 from .brains import Brain, Observation, checked_act
 from .robots import load_robot
 from .robots.base import PREFIX
+from .worlds import EMPTY, World
 
 FALLEN_DEGREES = 70.0  # the same limit training uses
+FLYING_HEIGHTS = (0.3, 3.0)  # metres a flying machine can be asked to hold
+BEAMS, BEAM_RANGE = 16, 4.0  # the range finder: how many directions, and how far in metres
+SOLID_GROUPS = np.array([1, 0, 0, 0, 0, 0], np.uint8)  # floor and objects, never the machine
 
 
 @dataclass(frozen=True)
@@ -41,18 +45,39 @@ class Status:
 
 
 class Simulation:
-    def __init__(self, robot: str, brain: Brain):
+    def __init__(self, robot: str, brain: Brain, world: World = EMPTY):
         self.robot = load_robot(robot)
         self.brain = brain
-        self.model = self.robot.build_model()
+        self.world = world
+        self.model = self.robot.build_model(world)
         self.data = mujoco.MjData(self.model)
         self.motors = len(self.robot.motors)
-        joints = [self.model.joint(PREFIX + m) for m in self.robot.motors]
-        self._qpos = np.array([j.qposadr[0] for j in joints])
-        self._qvel = np.array([j.dofadr[0] for j in joints])
+        joints = [self.model.joint(PREFIX + j) for j in self.robot.joints]
+        self._qpos = np.array([j.qposadr[0] for j in joints], dtype=int)
+        self._qvel = np.array([j.dofadr[0] for j in joints], dtype=int)
         self.trunk = self.model.body(PREFIX + self.robot.trunk).id
-        self._ground = self.model.geom("terrain").id
-        self._feet = [self.model.geom(f"{PREFIX}{f}_foot_collision").id for f in self.robot.feet]
+        self._floor = self.model.geom("terrain").id
+        fixed = {f"object{i}" for i, _ in world.fixed()} | {"terrain"}
+        body_of = self.model.geom_bodyid
+        self._ground = [
+            g for g in range(self.model.ngeom) if self.model.body(body_of[g]).name in fixed
+        ]
+        self._own = {
+            g
+            for g in range(self.model.ngeom)
+            if self.model.body(body_of[g]).name.startswith(PREFIX)
+        }
+        self._feet = [self.model.geom(PREFIX + g).id for g in self.robot.foot_geoms]
+        self._gains = {
+            name: getattr(self.model, name).copy()
+            for name in ("actuator_gainprm", "actuator_biasprm", "actuator_forcerange")
+        }
+        order = self.robot.actuator_order(self.model)
+        self._actuator_of = {
+            motor: int(np.flatnonzero(order == i)[0]) for i, motor in enumerate(self.robot.motors)
+        }
+        self.set_grip(world.grip)
+        self.target_height = self.robot.standing_height  # only used by machines that fly
         self.command = (0.0, 0.0, 0.0)  # forward m/s, sideways m/s, turning rad/s
         self.reset()
 
@@ -64,7 +89,8 @@ class Simulation:
         mujoco.mj_resetData(self.model, self.data)
         self.data.qpos[:3] = 0, 0, self.robot.standing_height + start.lift
         self.data.qpos[3:7] = math.cos(start.yaw / 2), 0, 0, math.sin(start.yaw / 2)
-        self.data.qpos[self._qpos] = self.robot.standing_pose + start.joint_offsets
+        if self.robot.kind != "wheels":
+            self.data.qpos[self._qpos] = self.robot.standing_pose + start.joint_offsets
         self.data.qvel[:2] = start.velocity
         self._last_action = np.zeros(self.motors)
         self.brain.reset()
@@ -75,17 +101,62 @@ class Simulation:
         mujoco.mj_forward(self.model, self.data)
 
     def observe(self) -> Observation:
-        d = self.data
+        d, robot = self.data, self.robot
         senses = {
             "body_velocity": d.sensor(PREFIX + "imu_lin_vel").data,
             "body_rotation": d.sensor(PREFIX + "imu_ang_vel").data,
             "gravity": -d.xmat[self.trunk].reshape(3, 3)[2],  # "down", as the body feels it
-            "joint_positions": d.qpos[self._qpos] - self.robot.standing_pose,
+            "joint_positions": d.qpos[self._qpos] - robot.standing_pose,
             "joint_speeds": d.qvel[self._qvel],
             "last_action": self._last_action,
             "command": self.command,
+            "height_error": [self.target_height - d.xpos[self.trunk, 2]],
         }
-        return {k: torch.tensor(v, dtype=torch.float32).unsqueeze(0) for k, v in senses.items()}
+        return {
+            k: torch.tensor(np.asarray(senses[k]), dtype=torch.float32).unsqueeze(0)
+            for k in robot.senses
+        }
+
+    def set_grip(self, grip: float) -> None:
+        """Make the floor more or less slippery. At 1 the feet decide, exactly as in training."""
+        floor, model = self._floor, self.model
+        changed = grip != 1
+        model.geom_priority[floor] = 2 if changed else 0
+        model.geom_condim[floor] = 6 if changed else 3
+        model.geom_friction[floor] = (grip, 5e-3, 5e-4) if changed else (1, 5e-3, 1e-4)
+        self.grip = grip
+
+    def set_strength(self, limb: str, strength: float) -> None:
+        """Weaken one limb's motors. 1 is healthy and 0 is limp."""
+        for motor in self.robot.limbs[limb]:
+            i = self._actuator_of[motor]
+            for name, healthy in self._gains.items():
+                getattr(self.model, name)[i] = healthy[i] * strength
+
+    def heal(self) -> None:
+        for name, healthy in self._gains.items():
+            getattr(self.model, name)[:] = healthy
+
+    def shove(self, sideways: float, forward: float = 0.0) -> None:
+        """Knock the body with a sudden change of speed, in m/s, as the machine sees directions."""
+        forward_axis = self.data.xmat[self.trunk].reshape(3, 3)[:2, 0]
+        forward_axis = forward_axis / (np.linalg.norm(forward_axis) + 1e-9)
+        left = np.array([-forward_axis[1], forward_axis[0]])
+        self.data.qvel[:2] += forward * forward_axis + sideways * left
+
+    def distances(self) -> np.ndarray:
+        """How far away the nearest thing is, in metres, all around. The first beam points ahead."""
+        axes = self.data.xmat[self.trunk].reshape(3, 3)
+        ahead = math.atan2(axes[1, 0], axes[0, 0])
+        start = self.data.xpos[self.trunk] - [0, 0, self.robot.beam_drop]
+        found, geom = np.full(BEAMS, BEAM_RANGE), np.zeros(1, np.int32)
+        for i in range(BEAMS):
+            angle = ahead + 2 * math.pi * i / BEAMS
+            way = np.array([math.cos(angle), math.sin(angle), 0.0])
+            far = mujoco.mj_ray(self.model, self.data, start, way, SOLID_GROUPS, 1, -1, geom)
+            if far >= 0:
+                found[i] = min(far, BEAM_RANGE)
+        return found
 
     def step(self) -> None:
         """One brain decision, then 20 ms of physics."""
@@ -96,8 +167,9 @@ class Simulation:
         self.refresh()
 
     def ground_contact(self) -> GroundContact:
-        pairs = self.data.contact.geom[(self.data.contact.geom == self._ground).any(axis=1)]
-        touching = {int(g) for g in pairs.ravel()} - {self._ground}
+        geoms = self.data.contact.geom
+        pairs = geoms[np.isin(geoms, self._ground).any(axis=1)]
+        touching = {int(g) for g in pairs.ravel()} & self._own
         return GroundContact(
             feet=tuple(f in touching for f in self._feet),
             trunk=any(self.model.geom_bodyid[g] == self.trunk for g in touching),
@@ -120,15 +192,18 @@ class Simulation:
 
     def motor_power(self) -> float:
         """Mechanical power of all motors, in watts, counting braking as effort too."""
+        if self.robot.flies:  # what the rotors do to the air isn't simulated
+            return math.nan
         return float(np.abs(self.data.qfrc_actuator * self.data.qvel).sum())
 
     def status(self) -> Status:
         up = float(self.data.xmat[self.trunk].reshape(3, 3)[2, 2])
         tilt = math.degrees(math.acos(max(-1.0, min(1.0, up))))
+        contact = self.ground_contact()
         return Status(
             time=float(self.data.time),
             height=float(self.data.xpos[self.trunk, 2]),
             tilt_degrees=tilt,
-            feet_down=self.ground_contact().feet,
-            fallen=tilt > FALLEN_DEGREES,
+            feet_down=contact.feet,
+            fallen=tilt > FALLEN_DEGREES or (self.robot.flies and contact.other),
         )

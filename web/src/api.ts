@@ -26,6 +26,7 @@ export interface Test {
 export interface RunSummary {
   id: string;
   name: string;
+  robot: string;
   seed: number;
   goals: Record<string, number>;
   state: "starting" | "running" | "pausing" | "paused" | "stopped" | "interrupted" | "failed" | "done";
@@ -50,6 +51,28 @@ export interface Setup {
   steps: number;
   pretrained: string;
 }
+
+export interface Machine {
+  id: string;
+  name: string;
+  kind: "legs" | "wheels" | "rotors";
+  motors: number;
+  limbs: string[];
+  feet: string[];
+  steer_limits: [number, number, number];
+  pretrained: string | null;
+  problem?: string;
+}
+
+export interface BrainChoice {
+  id: string;
+  label?: string;
+  run?: string; // for brains trained here
+  steps?: number;
+}
+
+export const brainName = (b: BrainChoice) =>
+  b.label ?? `Trained ${runName(b.run!)}, ${(b.steps! / 1e6).toFixed(1)}M steps`;
 
 export const isActive = (state: RunSummary["state"]) => ["starting", "running", "pausing"].includes(state);
 
@@ -103,4 +126,12 @@ export function usePolled<T>(path: string | null, seconds: number, keepGoing: (v
     // keepGoing is a pure function of the fetched value
   }, [path, seconds, version]);
   return { value, error, refresh: () => setVersion((v) => v + 1) };
+}
+
+/** 2026-12-23_004345_walk_s1 becomes "23 Dec, 00:43". */
+export function runName(id: string): string {
+  const m = /^(\d{4})-(\d\d)-(\d\d)_(\d\d)(\d\d)/.exec(id);
+  if (!m) return id;
+  const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return `${date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${m[4]}:${m[5]}`;
 }
