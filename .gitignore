@@ -7,3 +7,6 @@ runs/
 *.pt
 .env
 .claude/
+
+# The pre-trained brain that ships with the app
+!src/robotlab/robots/*/brains/*.pt

@@ -112,4 +112,8 @@ GO1 = Robot(
     substeps=4,
     standing_height=STANDING_HEIGHT,
     build_model=build_model,
+    pretrained=(
+        "Trained before you opened the app: 30 million steps, about 11 minutes on a laptop graphics "
+        "card. It passed the walking test in 10 of 10 trials."
+    ),
 )

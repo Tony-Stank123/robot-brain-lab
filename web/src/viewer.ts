@@ -85,6 +85,7 @@ export class Viewer {
   private bodies: THREE.Group[] = [];
   private sun = new THREE.DirectionalLight(0xfff1d6, 3.2);
   private observer: ResizeObserver;
+  private mat: THREE.Mesh;
   private lastTrunk = new THREE.Vector3(0, 0, 0.28);
 
   constructor(
@@ -100,12 +101,12 @@ export class Viewer {
     this.scene.background = new THREE.Color(SURROUND);
     this.scene.fog = new THREE.Fog(SURROUND, 4, 13);
 
-    const mat = new THREE.Mesh(
+    this.mat = new THREE.Mesh(
       new THREE.PlaneGeometry(MAT_METRES, MAT_METRES),
       new THREE.MeshStandardMaterial({ map: matTexture(), roughness: 0.95 }),
     );
-    mat.receiveShadow = true;
-    this.scene.add(mat);
+    this.mat.receiveShadow = true;
+    this.scene.add(this.mat);
     // Text drawn before its font has loaded would keep the wrong letters for good.
     void document.fonts.load(LABEL_FONT, "0123456789 m").finally(() => {
       for (let m = -5; m <= 10; m++) this.scene.add(metreLabel(m));
@@ -197,6 +198,8 @@ export class Viewer {
       v.x += dx;
       v.y += dy;
     }
+    // The mat goes along too, a whole metre at a time so its lines stay where they are.
+    this.mat.position.set(Math.round(x), Math.round(y), 0);
     this.sun.position.set(x + 1.2, y - 1.6, 3);
     this.sun.target.position.set(x, y, 0);
   }

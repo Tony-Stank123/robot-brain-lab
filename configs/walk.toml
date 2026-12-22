@@ -7,3 +7,9 @@ seed = 0              # the starting point for all random choices
 robots = 4096         # dogs practising at the same time on the graphics card
 steps = 30_000_000    # decisions made by all dogs together
 save_every = 25       # save the brain after this many rounds of practice
+
+[goals]               # what earns points: the same sliders as in the app
+obey = 1              # how much following commands is worth
+smooth = 1            # penalty for jerky movements
+high_steps = 1        # penalty for dragging the feet
+pushes = 1            # how hard it is shoved while practising

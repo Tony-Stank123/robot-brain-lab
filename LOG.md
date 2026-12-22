@@ -93,3 +93,36 @@ in Phase 4.
 
 **Not done.** `resume.pt` is saved, but resuming hasn't been built or tested. The brain senses its exact body speed,
 which a real robot would have to estimate.
+
+## 2026-12-23: Phase 3, training from the app
+
+**Built.** The app opens on a labelled pre-trained dog you can steer. The Train screen has four sliders, a live score graph and
+the walking test of every saved brain, and shows the newest brain moving. Training can be paused and continued, and survives a
+crash or closing the app. New commands: `robotlab resume` and `robotlab doctor`.
+
+**Tried for real.** One dog was trained only through the page, paused at 4.9 million steps, continued, then its training program
+was killed on purpose at 10.7 million and continued again. It passed 10 of 10 from 12.4 million steps on. The live view kept
+50 frames a second during training, with no skipped frames in an 8-second check.
+
+**Problems found and fixed**
+
+- *The score seemed to collapse after a pause.* The first tries after continuing are cut short, so their totals are low. Those
+  rounds are now marked and left off the graph.
+- *A slider that did nothing.* "Step height" set the target height of the feet. Asking for 14 cm instead of 10 gave 1.7 cm,
+  inside the 1.4 to 2.1 cm range of normal dogs. The reward charges for the gap to the target, so moving the target changes nothing.
+  It was replaced by "Lift the feet", which sets how much that reward counts.
+- *Two sliders that froze the dog.* See below.
+
+**Do the sliders work?** One dog per setting, 15 million steps, seed 0, compared with three normal dogs at the same point. One
+dog each is thin evidence, so treat these as signs, not proof.
+
+| Slider | Normal dogs | Turned up | Result |
+|---|---|---|---|
+| Random shoves 2x | survives 6 to 9 of 24 shoves | 24 of 24 | Works |
+| Follow commands 3x | speed error 0.18 to 0.23 m/s | 0.03 m/s | Works |
+| Lift the feet 2x | feet rise 1.5 to 2.2 cm | 2.9 cm | Works |
+| Lift the feet 3x and 5x | walks | stands still | Freezes |
+| Move smoothly 2x and 4x | walks | stands still | Freezes |
+
+A strong penalty from the first second makes standing still the best choice. Anything above 1x is now added gradually between
+12 and 20 million steps, after the dog has learned to walk.

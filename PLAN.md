@@ -1,6 +1,6 @@
 # Robot Brain Lab: plan
 
-Phase 0, written 2026-12-22. Waiting for your OK before Phase 1.
+Phase 0, written 2026-12-22. Section 12 records the scope you added on 2026-12-23.
 The project format, Python API and plugin designs are in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## 1. The short version
@@ -185,13 +185,15 @@ So "hybrid learns faster" is already plausible. Our narrower question is whether
 ```
 
 - **Engine first.** Everything works from Python and the command line. The app is a client.
-- **Live training view.** The trainer sends the pose of one of its own dogs, so you see the
-  real training physics.
+- **Live training view.** The play process runs the newest saved brain while training goes on.
+  Phase 2 showed that both physics engines give the same walk, so this replaced streaming from
+  the trainer. It also lets you go back to any earlier brain.
 - **Same physics everywhere.** Both processes load one compiled robot file with the same
   settings, and refuse to run if its hash differs. The CPU and GPU engines still round
   numbers differently, so we'll also test that a brain scores similarly in both.
-- **Pause and crash recovery.** Checkpoints hold the network, optimiser, counters and random
-  state. A crashed job resumes from its last checkpoint.
+- **Pause and crash recovery.** Checkpoints hold the network, optimiser and counters. A crashed
+  job resumes from its last checkpoint, with fresh random numbers, so it isn't identical to an
+  uninterrupted run.
 - **User code is not sandboxed.** A separate process with a timeout stops accidents such as
   infinite loops. It doesn't stop malicious code, and the app will say so.
 
@@ -299,3 +301,26 @@ Saying "OK" accepts all three:
 1. Use **mjlab on native Windows** instead of Playground/MJX.
 2. Use the **Unitree Go1** as the version 1 dog.
 3. Use the **walking test** above: 0.5 m/s, within 0.15 m/s, for 10 s, passing at least 9 of 10.
+
+## 12. Scope added on 2026-12-23
+
+You asked for the remaining phases to be built without stopping for an OK after each, plus four additions. They replace
+the "one dog on flat ground" and "simulation only" limits. Commits stay local and nothing is pushed.
+
+| Addition | How it will work | Done when |
+|---|---|---|
+| **Obstacles and objects** | A *world* is a small settings file: boxes, ramps, steps, balls, walls, ice patches, each fixed or pushable. The same file is used for playing and training | Objects can be added in the app, and a robot bumps into them |
+| **Your own sensors** | A Python file with `read(world)`, vectorised, returning a few numbers per robot. The same code runs in play and in training | A brain trains with a sensor it couldn't have had before |
+| **All kinds of machines** | A *machine* is a folder: a MuJoCo model plus `machine.toml` (motors, resting pose, what each motor does, what counts as failing). Training is one general task: follow a movement command, at the right height, the right way up | A dog, a drone and a wheeled rover, all trained here, and a folder of your own works |
+| **Real robots** | A *deploy pack*: the network as ONNX, every number needed to use it (joint order, gains, scaling, rate), a controller script with safety stops, and the training data | The exported network gives the same actions as ours, and the controller script can drive our simulated robot through its hardware interface |
+
+Decisions behind these:
+
+- **"All kinds of machines" means anything with motors that MuJoCo can simulate as rigid parts.** That covers legs, wheels,
+  arms and rotors. It doesn't cover aerodynamics beyond simple thrust, water, soft bodies or cloth.
+- **Real robots can't sense their own exact speed.** Our first brains use it. So the app gets a "senses a real robot has"
+  setting that leaves it out, and the deploy pack refuses to call a brain ready for hardware without it.
+- **I have no robot to test on.** The pack is tested against the simulator only, and says so. First tests belong on a stand,
+  with an emergency stop in hand.
+- **Your code runs in the play or training process**, never in the app itself. A watchdog restarts the play process if your
+  code hangs. This is protection from accidents, not a secure sandbox.

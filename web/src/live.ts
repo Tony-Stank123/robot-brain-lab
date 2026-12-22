@@ -2,7 +2,7 @@
 import { FrameBuffer, parseFrame } from "./frames";
 
 export interface Status {
-  state: "starting" | "standing" | "moving" | "fallen" | "stopped" | "lost";
+  state: "starting" | "standing" | "walking" | "moving" | "fallen" | "stopped" | "lost";
   message: string;
   paused: boolean;
   time: number;
@@ -10,9 +10,16 @@ export interface Status {
   tilt_degrees?: number;
   feet_down?: boolean[];
   speed?: number;
+  brain?: { id: string; label: string; learned: boolean } | null;
+  asked?: [number, number, number]; // forward m/s, sideways m/s, turning rad/s
+  walking_speed?: number;
+  problem?: string | null;
 }
 
-export type Command = "pause" | "resume" | "restart";
+export type Message =
+  | { command: "pause" | "resume" | "restart" }
+  | { steer: [forward: number, sideways: number, turn: number] }
+  | { brain: string };
 
 export const seconds = () => performance.now() / 1000;
 
@@ -52,8 +59,8 @@ export class Live {
     if (!this.closed) this.connect();
   }
 
-  send(command: Command) {
-    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ command }));
+  send(message: Message) {
+    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
   }
 
   close() {

@@ -27,6 +27,11 @@ class Robot:
     substeps: int  # physics steps per brain decision
     standing_height: float  # metres, centre of the body at the start
     build_model: Callable[[], mujoco.MjModel] = field(repr=False)
+    pretrained: str = ""  # what the pre-trained brain in brains/walker.pt went through
+
+    @property
+    def pretrained_path(self) -> Path:
+        return self.folder / "brains" / "walker.pt"
 
     @cached_property
     def _actuator_order(self) -> np.ndarray:

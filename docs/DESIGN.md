@@ -2,6 +2,7 @@
 
 Status: approved. Phase 1 built the brain interface (section 1) and the live view (section 7).
 Phase 2 built the run record (section 4) and the `train` and `eval` commands.
+Phase 3 built training in the app, goals, pause and continue, and brain steering.
 The rest is still a target, not working code.
 
 Read [PLAN.md](../PLAN.md) first. It explains the terms used here.
@@ -174,8 +175,9 @@ runs/<date>_<name>_s<seed>/
   train.log              # everything the training libraries printed
   checkpoints/step_*.pt  # brains saved along the way, safe to open (no code inside)
   brain.pt               # the newest brain
+  tests.jsonl            # the walking test for every saved brain, one line each
   brain.walk-flat@1.json # every trial of a test, written by `robotlab eval`
-  resume.pt              # full training state, for resuming in Phase 3
+  resume.pt              # full training state, for `robotlab resume` and "Continue training"
 ```
 
 JSON lines replaced Parquet in Phase 2: they need no extra package and survive a crash. Parquet
@@ -258,8 +260,43 @@ warning applies as for code brains.
 
 - WebSocket `/ws/view`: binary body poses at up to 60 per second. If the browser
   falls behind, old frames are dropped rather than queued.
-- WebSocket `/ws/metrics`: JSON metrics and plain-English status.
+- The page also sends steering and brain choices over `/ws/view`.
+- Training progress: the page asks `/api/runs/<id>` every 2 seconds. The answer comes from the run
+  folder, so runs started from the command line appear too. A separate `/ws/metrics` wasn't needed.
 - REST for everything else.
 - **Localhost alone is not enough**: any website open in the same browser can try to
   reach a local port. The server binds to `127.0.0.1`, checks the `Host` and `Origin`
   headers, and requires a random token created at each start. Our own page receives it as a cookie.
+
+## 8. Design for Phases 4 to 7 (2026-12-23)
+
+Where this differs from sections 1 to 6, this section wins.
+
+**Machines.** `Robot` becomes general. Motor command = `offset + scale * action`, whatever the motor does (hold an angle, spin
+at a speed, push with a force). For legs the offset is the standing pose, for rotors it is the hover thrust. Zero action always
+means "rest". Shipped machines: `unitree_go1`, `drone`, `rover`. Your own: a folder in `machines/` with `machine.toml` and a
+MuJoCo XML file that defines its own motors.
+
+**Worlds.** A world is a list of objects plus floor grip. Objects are added to the model after the machine, so the machine's
+numbers never move. Fixed objects are part of the ground, movable ones have a free joint. Floor grip is changed live by giving
+the floor priority over the feet.
+
+**Injuries.** A strength from 0 to 1 for each motor scales its gains and its force limit. 0 is limp. The same function is used in
+play, tests and training.
+
+**Extra senses and hybrids live in one wrapper around the training environment.** After each step it appends extra senses
+(rhythm clock, your own sensors, the instinct's output), and before each step it turns the network's output into
+`clip(instinct + scale * correction)`. Play does the same in `Simulation.observe()`. So neither needs changes to mjlab.
+
+**Your own sensors** get a `world` object with the same names in play and training: `body_position`, `body_velocity`,
+`gravity`, `joint_positions`, `joint_speeds`, `feet_down`, `distances` (a fan of range-finder beams), all shaped `[N, size]`.
+
+**Blocks** compile to readable vectorised Python, and *that Python is what runs*, in play and in training. "Show me the code"
+shows the program itself, so the two can't differ. A separate small interpreter in the tests checks the compiler.
+
+**Your code** only ever runs in the play process or a training process. The app watches for new frames and restarts a play
+process that hangs. This isn't a sandbox.
+
+**Deploy pack** (`robotlab deploy RUN`): `policy.onnx`, `policy.npz` (plain NumPy, no extra packages), `deploy.json`,
+`run_on_robot.py` with a hardware class to fill in and safety stops, and training data (`training.csv`, `experience.npz`).
+Brains that use `body_velocity` are marked "simulation only".

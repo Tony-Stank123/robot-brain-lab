@@ -62,3 +62,34 @@ def test_a_crashed_simulation_is_reported_not_hidden():
     wait_for(lambda: s.status["state"] == "stopped")
     assert "stopped" in s.status["message"]
     s.stop()
+
+
+WALKER = "src/robotlab/robots/go1/brains/walker.pt"
+
+
+def test_a_trained_brain_walks_where_it_is_steered(session):
+    session.use_brain("walker", "Pre-trained", WALKER)
+    session.steer(0.5, 0, 0)
+    wait_for(lambda: session.status["brain"]["id"] == "walker")
+    wait_for(lambda: session.status["state"] == "walking")
+    wait_for(lambda: 0.35 < session.status["walking_speed"] < 0.65)
+    assert session.status["asked"] == [0.5, 0, 0]
+    session.steer(0, 0, 0)
+    wait_for(lambda: session.status["state"] == "standing")
+
+
+def test_steering_is_kept_within_what_was_trained(session):
+    session.steer(99, -99, 99)
+    wait_for(lambda: session.status["asked"] == [1.0, -1.0, 0.5])
+    session.steer(0, 0, 0)
+    with pytest.raises(ValueError):
+        session.steer(float("nan"), 0, 0)
+
+
+def test_a_broken_brain_file_keeps_the_old_brain(session, tmp_path):
+    (tmp_path / "bad.pt").write_text("hello")
+    before = session.status["brain"]
+    session.use_brain("bad", "Bad", str(tmp_path / "bad.pt"))
+    wait_for(lambda: session.status["problem"])
+    assert "not a Robot Brain Lab brain" in session.status["problem"]
+    assert session.status["brain"] == before and session.status["state"] != "stopped"

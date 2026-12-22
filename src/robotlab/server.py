@@ -6,6 +6,7 @@ need a secret cookie that is only given to our own page.
 """
 
 import asyncio
+import dataclasses
 import json
 import secrets
 from contextlib import asynccontextmanager
@@ -15,11 +16,15 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import Headers
 
 from .brains import StandBrain
+from .doctor import training_problems
+from .jobs import TrainingJobs
 from .play import PlaySession
 from .robots import load_robot
+from .runs import GOALS, ConfigError, TrainConfig
 from .simulation import Simulation
 from .view import mesh_bytes, scene_description
 
@@ -58,19 +63,45 @@ class LocalOnly:
             )
 
 
-def create_app(port: int, robot: str = "unitree_go1", web_dir: Path = WEB_DIR) -> FastAPI:
+class NewRun(BaseModel):
+    """What the Train screen sends. Anything unknown is refused."""
+
+    model_config = ConfigDict(extra="forbid")
+    goals: dict[str, float] = {}
+    steps: int = Field(TrainConfig.steps, ge=1_000_000, le=200_000_000)
+    seed: int = Field(0, ge=0, le=2**31 - 1)
+
+
+def create_app(
+    port: int, robot: str = "unitree_go1", web_dir: Path = WEB_DIR, runs_dir: Path = Path("runs")
+) -> FastAPI:
     token, cookie = secrets.token_urlsafe(32), f"robotlab_{port}"
-    session = PlaySession(robot)
+    session, jobs, plugin = PlaySession(robot), TrainingJobs(runs_dir), load_robot(robot)
     still = Simulation(
         robot, StandBrain(len(load_robot(robot).motors))
     )  # shapes only, never stepped
     scene = scene_description(still)
 
+    def choose_brain(id: str) -> None:
+        """Ids are 'walker', 'stand', or '<run>/<steps>' for a brain you trained."""
+        if id == "stand":
+            session.use_brain(id, "Standing rule", None)
+        elif id == "walker":
+            session.use_brain(id, "Pre-trained", str(plugin.pretrained_path))
+        else:
+            run, _, steps = id.partition("/")
+            path = jobs.brain_file(run, int(steps))
+            session.use_brain(id, f"Trained here, {int(steps) / 1e6:.1f} million steps", str(path))
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         session.start()
+        if plugin.pretrained_path.exists():
+            choose_brain("walker")
+            session.steer(0.5, 0, 0)
         yield
         session.stop()
+        jobs.close()
 
     app = FastAPI(
         title="Robot Brain Lab", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
@@ -99,6 +130,59 @@ def create_app(port: int, robot: str = "unitree_go1", web_dir: Path = WEB_DIR) -
         except IndexError:
             raise HTTPException(404, "No such shape") from None
 
+    @app.get("/api/goals")
+    def get_goals():
+        return {
+            "goals": [dataclasses.asdict(g) for g in GOALS],
+            "steps": TrainConfig.steps,
+            "pretrained": plugin.pretrained,
+        }
+
+    @app.get("/api/computer")
+    def get_computer():
+        return {"problems": training_problems()}
+
+    @app.get("/api/runs")
+    def get_runs():
+        return jobs.list()
+
+    @app.post("/api/runs", status_code=201)
+    def start_run(new: NewRun):
+        try:
+            return {"id": jobs.start(TrainConfig(robot=robot, **new.model_dump()))}
+        except ConfigError as e:
+            raise HTTPException(422, str(e)) from None
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from None
+
+    def run_action(action, run: str):
+        try:
+            return action(run)
+        except KeyError:
+            raise HTTPException(404, "No such training run") from None
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from None
+
+    @app.get("/api/runs/{run}")
+    def get_run(run: str):
+        return run_action(jobs.detail, run)
+
+    @app.post("/api/runs/{run}/pause", status_code=202)
+    def pause_run(run: str):
+        run_action(jobs.pause, run)
+
+    @app.post("/api/runs/{run}/continue", status_code=202)
+    def continue_run(run: str):
+        run_action(jobs.resume, run)
+
+    def handle(message: dict) -> None:
+        if "steer" in message:
+            session.steer(*message["steer"])
+        elif "brain" in message:
+            choose_brain(message["brain"])
+        else:
+            session.command(message["command"])
+
     @app.websocket("/ws/view")
     async def view(ws: WebSocket):
         await ws.accept()
@@ -124,8 +208,8 @@ def create_app(port: int, robot: str = "unitree_go1", web_dir: Path = WEB_DIR) -
         try:
             while True:
                 try:
-                    session.command(json.loads(await ws.receive_text())["command"])
-                except (ValueError, KeyError, TypeError):
+                    handle(json.loads(await ws.receive_text()))
+                except (ValueError, KeyError, TypeError, AttributeError):
                     continue  # ignore messages we do not understand
         except WebSocketDisconnect:
             pass

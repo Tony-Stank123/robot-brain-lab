@@ -1,4 +1,4 @@
-"""Command line: `robotlab serve`, `stand`, `train` and `eval`."""
+"""Command line: `robotlab serve`, `stand`, `train`, `resume`, `eval` and `doctor`."""
 
 import argparse
 import socket
@@ -88,6 +88,32 @@ def train(config: str, seed: int | None, steps: int | None, folder: str) -> int:
     return 0
 
 
+def resume(run: str) -> int:
+    from .train import run_training
+
+    if not (Path(run) / "resume.pt").exists():
+        print(f"There is nothing to continue in {run}.")
+        return 1
+    try:
+        run_training(Path(run))
+    except KeyboardInterrupt:
+        return 1
+    except RuntimeError as e:
+        print(f"Training stopped: {e}")
+        return 1
+    print(f"Done. Test it with: robotlab eval {Path(run) / 'brain.pt'}")
+    return 0
+
+
+def doctor() -> int:
+    """Say whether this computer is ready to train."""
+    from .doctor import training_problems
+
+    problems = training_problems()
+    print("\n".join(problems) or "Ready to train.")
+    return 1 if problems else 0
+
+
 def evaluate(path: str, suite_name: str, video: str | None) -> int:
     """Judge a trained brain. Exit code 0 means it passed."""
     import dataclasses
@@ -159,6 +185,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--seed", type=int, help="replace the seed in the settings file")
     p.add_argument("--steps", type=int, help="replace the number of steps in the settings file")
     p.add_argument("--runs", default="runs", help="folder for run records")
+    p = commands.add_parser("resume", help="continue a paused or interrupted training run")
+    p.add_argument("run", help="run folder, such as runs/2026-12-23_002301_walk_s0")
+    commands.add_parser("doctor", help="check that this computer is ready to train")
     p = commands.add_parser("eval", help="test a trained brain")
     p.add_argument("brain", help="brain file, such as runs/.../brain.pt")
     p.add_argument("--suite", default="walk-flat@1", choices=["walk-flat@1"])
@@ -166,6 +195,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "train":
         return train(args.config, args.seed, args.steps, args.runs)
+    if args.command == "resume":
+        return resume(args.run)
+    if args.command == "doctor":
+        return doctor()
     if args.command == "eval":
         return evaluate(args.brain, args.suite, args.video)
     if args.command == "serve":

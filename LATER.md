@@ -17,3 +17,7 @@ Ideas deliberately left out of version 1.
   length, not just its output (as in Policies Modulating Trajectory Generators)
 - Training with random injuries, as a stronger fourth method in the experiment
 - Tests on a real robot
+
+**Found during Phase 3**
+- Rename and delete dogs from the app (for now, delete a run's folder in `runs`)
+- Several differently trained dogs on screen side by side while they learn

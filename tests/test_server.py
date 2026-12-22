@@ -15,7 +15,7 @@ LIVE = "ws://127.0.0.1:8000/ws/view"  # in full, or the test client calls itself
 def app(tmp_path_factory):
     web = tmp_path_factory.mktemp("web")
     (web / "index.html").write_text("<title>Robot Brain Lab</title>")
-    return create_app(port=8000, web_dir=web)
+    return create_app(port=8000, web_dir=web, runs_dir=tmp_path_factory.mktemp("runs"))
 
 
 @pytest.fixture(scope="module")
@@ -111,3 +111,50 @@ def test_missing_web_build_explains_what_to_do(tmp_path):
     with TestClient(create_app(port=8000, web_dir=tmp_path / "none"), base_url=BASE) as c:
         r = c.get("/")
         assert r.status_code == 503 and "npm run build" in r.text
+
+
+def test_opens_with_the_pretrained_dog_walking(client):
+    with connect(client) as ws:
+        for _ in range(100):
+            status = json.loads(receive(ws, "text"))
+            if status["state"] == "walking":
+                break
+        assert status["brain"]["id"] == "walker" and "Pre-trained" in status["brain"]["label"]
+
+
+def test_steering_and_brain_choice_over_the_socket(client):
+    with connect(client) as ws:
+        ws.send_text(json.dumps({"steer": [0, 0, 0.5]}))
+        ws.send_text(json.dumps({"brain": "stand"}))
+        ws.send_text(json.dumps({"brain": "../../secret"}))  # ignored
+        ws.send_text(json.dumps({"steer": "fast"}))  # ignored
+        for _ in range(100):
+            status = json.loads(receive(ws, "text"))
+            if status["brain"]["id"] == "stand" and status["asked"] == [0, 0, 0.5]:
+                return
+    raise AssertionError(status)
+
+
+def test_goals_describe_their_own_sliders(client):
+    goals = client.get("/api/goals").json()["goals"]
+    assert {"name", "plain", "help", "technical", "min", "max", "step", "default"} <= goals[
+        0
+    ].keys()
+
+
+def test_training_with_bad_settings_is_explained(client):
+    r = client.post("/api/runs", json={"goals": {"obey": 99}, "steps": 5_000_000})
+    assert r.status_code == 422 and "obey" in r.json()["detail"]
+    r = client.post("/api/runs", json={"robots": 10**9})
+    assert r.status_code == 422
+
+
+def test_runs_list_and_missing_run(client):
+    assert client.get("/api/runs").json() == []
+    assert client.get("/api/runs/nope").status_code == 404
+    assert client.post("/api/runs/nope/continue").status_code == 404
+
+
+def test_other_websites_cannot_start_training(client):
+    r = client.post("/api/runs", json={}, headers={"origin": "https://evil.example"})
+    assert r.status_code == 403
