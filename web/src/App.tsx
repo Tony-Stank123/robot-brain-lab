@@ -78,7 +78,7 @@ export function App() {
             </a>
           ))}
         </nav>
-        {machine && <About machine={machine} />}
+        {machine && screen !== "build" && <About machine={machine} />}
       </header>
       <div className="view" ref={host} role="img" aria-label="Live 3D view of the robot" />
       <main className={status.paused ? "panel paused" : "panel"}>
@@ -150,8 +150,10 @@ export function App() {
       )}
       {screen === "world" && <WorldScreen />}
       {screen === "test" && machine && <TestScreen key={machine.id} machine={machine} status={status} send={send} />}
-      {screen === "train" && (
+      {screen === "train" && machine && (
         <Train
+          machine={machine}
+          kinds={Object.fromEntries(machines.map((m) => [m.id, m.kind]))}
           setup={setup}
           runId={item}
           open={(id) => (location.hash = id ? `train/${encodeURIComponent(id)}` : "train")}

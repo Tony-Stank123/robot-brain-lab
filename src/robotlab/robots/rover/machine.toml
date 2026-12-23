@@ -4,6 +4,7 @@ kind = "wheels"
 model = "rover.xml"
 body = "body"
 height = 0.12
+pretrained = "Trained before you opened the app: 15 million steps, about 4 minutes on a laptop graphics card. It passed its driving test in 10 of 10 trials."
 licence = "Part of this project"
 citation = "Made for Robot Brain Lab. A generic design, not a copy of a real product."
 

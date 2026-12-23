@@ -38,6 +38,14 @@ export interface RunSummary {
   newest: number | null;
   first_walk_steps: number | null;
   can_continue: boolean;
+  can_build_on: boolean;
+  instinct: string;
+  sensors: string[];
+  rhythm: number;
+  real_senses: boolean;
+  obstacles: number;
+  injury: string;
+  start_from: string;
 }
 
 export interface Run extends RunSummary {

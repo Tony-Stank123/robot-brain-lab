@@ -466,7 +466,7 @@ def create_app(
     def get_goals():
         plugin = load_robot(session.stage["robot"])
         return {
-            "goals": [dataclasses.asdict(g) for g in GOALS],
+            "goals": [dataclasses.asdict(g) for g in GOALS if g.only in ("", plugin.kind)],
             "steps": TrainConfig.steps,
             "pretrained": plugin.pretrained,
         }
@@ -491,6 +491,10 @@ def create_app(
             values["instinct"], problem = try_out("instinct", design)
             if problem:
                 raise HTTPException(422, problem["message"])
+        if new.start_from:  # the network can only go on with the same senses it already has
+            earlier = run_action(jobs.config, new.start_from)
+            for name in ("robot", "rhythm", "sensors", "instinct", "correction", "real_senses"):
+                values[name] = getattr(earlier, name)
         try:
             return {"id": jobs.start(TrainConfig(**values))}
         except (ConfigError, WorldError) as e:

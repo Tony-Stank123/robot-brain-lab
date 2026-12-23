@@ -46,6 +46,7 @@ class Goal:
     step: float
     default: float
     unit: str
+    only: str = ""  # the one kind of machine it makes sense for
 
 
 GOALS = (
@@ -68,7 +69,7 @@ GOALS = (
         "Lift the feet",
         "Takes points away for dragging its feet. Above 1x, the rest is added once it can walk.",
         "Multiplies the foot_clearance and foot_swing_height penalty weights (target 10 cm)",
-        0, 4, 0.5, 1, "x",
+        0, 4, 0.5, 1, "x", "legs",
     ),
     Goal(
         "pushes",
@@ -313,6 +314,7 @@ def new_run(config: TrainConfig, folder: Path) -> Path:
     if config.start_from:
         saved = Path(folder) / config.start_from / "resume.pt"
         if not saved.exists():
+            shutil.rmtree(run)
             raise ConfigError(f"There is nothing to continue from in {config.start_from}.")
         shutil.copyfile(saved, run / "start.pt")
     write_json(run / "config.json", dataclasses.asdict(config))

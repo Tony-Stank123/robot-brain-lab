@@ -4,6 +4,10 @@ __pycache__/
 *.pyc
 dist/
 runs/
+# What you make in the app
+/brains/
+/sensors/
+/worlds/
 *.pt
 .env
 .claude/

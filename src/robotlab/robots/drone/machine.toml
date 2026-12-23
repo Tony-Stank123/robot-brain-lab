@@ -4,6 +4,7 @@ kind = "rotors"          # legs, wheels or rotors
 model = "drone.xml"
 body = "body"            # the main body, whose movement counts
 height = 1.0             # metres above the floor at the start, and the height it tries to keep
+pretrained = "Trained before you opened the app: 20 million steps, about 2 minutes on a laptop graphics card. It passed its flying test in 10 of 10 trials."
 licence = "Part of this project"
 citation = "Made for Robot Brain Lab. A generic design, not a copy of a real product."
 

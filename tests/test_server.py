@@ -268,3 +268,40 @@ def test_an_endless_loop_is_stopped():
     design = {"name": "x", "robot": "rover", "kind": "code", "sensors": {}}
     _, problem = try_out("brain", design | {"code": "while True:\n    pass"}, seconds=8)
     assert "never ends" in problem["message"]
+
+
+def test_a_hybrid_with_sensors_and_an_injury_can_be_asked_for(client, monkeypatch):
+    from robotlab import jobs
+
+    asked = []
+    monkeypatch.setattr(
+        jobs.TrainingJobs, "start", lambda self, config: asked.append(config) or "x"
+    )
+    editor = client.get("/api/editor").json()
+    design = {"robot": "unitree_go1", "kind": "blocks", "blocks": editor["starter"]}
+    client.put("/api/designs/base", json=design)
+    what = {
+        "instinct": "base",
+        "sensors": ["radar"],
+        "injury": "any",
+        "rhythm": 2,
+        "real_senses": True,
+    }
+    assert client.post("/api/runs", json=what).status_code == 201
+    config = asked[0]
+    assert "act_all" in config.instinct["code"] and "def read" in config.sensors["radar"]
+    assert config.injury == "any" and config.real_senses
+    slow = {
+        "robot": "unitree_go1",
+        "kind": "code",
+        "code": "def act(senses, memory):\n    return [0] * 12",
+    }
+    client.put("/api/designs/slow", json=slow)
+    refused = client.post("/api/runs", json={"instinct": "slow"})
+    assert refused.status_code == 422 and "one robot at a time" in refused.json()["detail"]
+    assert client.post("/api/runs", json={"start_from": "gone"}).status_code == 404
+
+
+def test_only_goals_that_fit_the_machine_are_offered(client, app):
+    names = [g["name"] for g in client.get("/api/goals").json()["goals"]]
+    assert "high_steps" in names

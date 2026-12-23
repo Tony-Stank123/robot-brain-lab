@@ -167,6 +167,14 @@ class TrainingJobs:
             "robot": config.robot,
             "seed": config.seed,
             "goals": config.goals,
+            "instinct": config.instinct.get("name", ""),
+            "sensors": list(config.sensors),
+            "rhythm": config.rhythm,
+            "real_senses": config.real_senses,
+            "obstacles": len(config.world.get("objects", ())),
+            "injury": config.injury,
+            "start_from": config.start_from,
+            "can_build_on": state not in ACTIVE and (run / "resume.pt").exists(),
             "state": state,
             "reason": reason,
             "steps_done": steps_done,
@@ -183,8 +191,11 @@ class TrainingJobs:
             "checkpoints": checkpoints,
         }
 
+    def config(self, name: str) -> TrainConfig:
+        return load_config(self._folder(name))
+
     def robot_of(self, name: str) -> str:
-        return load_config(self._folder(name)).robot
+        return self.config(name).robot
 
     def brain_file(self, name: str, steps: int) -> Path:
         path = self._folder(name) / "checkpoints" / f"step_{int(steps):010d}.pt"

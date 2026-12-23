@@ -1,26 +1,67 @@
 import { useEffect, useState } from "react";
-import { ask, isActive, runName, usePolled, type Run, type RunSummary, type Setup } from "./api";
+import {
+  ask,
+  isActive,
+  runName,
+  usePolled,
+  type BrainChoice,
+  type Machine,
+  type Run,
+  type RunSummary,
+  type Setup,
+} from "./api";
+import { SensorTicks } from "./Build";
+import type { Editor } from "./designs";
 import { Chart } from "./Chart";
-import { Slider } from "./ui";
+import { Pick, Slider } from "./ui";
 import { duration, millions, minutesAt, timeLeft } from "./chart-maths";
 
 interface Props {
+  machine: Machine;
   setup: Setup | null;
   runId: string | null;
   open: (run: string | null) => void;
+  kinds: Record<string, Machine["kind"]>; // by machine id
   watching: string | null; // id of the brain in the live view
   watch: (brain: string) => void;
 }
 
 export function Train(props: Props) {
-  return props.runId ? (
+  const on = props.runId?.startsWith("on:") ? props.runId.slice(3) : "";
+  return props.runId && !on ? (
     <RunPanel key={props.runId} {...props} runId={props.runId} />
   ) : (
-    <NewRun {...props} />
+    <NewRun key={on} {...props} on={on} />
   );
 }
 
-function NewRun({ setup, open }: Props) {
+/** What each kind of machine calls itself and its test. */
+const WORDS = {
+  legs: { one: "dog", title: "Learning to walk", can: "Can it walk?", test: "walking" },
+  wheels: { one: "rover", title: "Learning to drive", can: "Can it drive?", test: "driving" },
+  rotors: { one: "drone", title: "Learning to fly", can: "Can it fly?", test: "flying" },
+};
+type Words = (typeof WORDS)[keyof typeof WORDS];
+
+/** Everything besides the sliders. The defaults are the plain way to learn. */
+const PLAIN = {
+  instinct: "",
+  correction: 0.5,
+  sensors: [] as string[],
+  rhythm: 0,
+  real_senses: false,
+  injury: "",
+  start_from: "",
+};
+
+function NewRun({ machine, setup, open, on }: Props & { on: string }) {
+  const words = WORDS[machine.kind];
+  const [more, setMore] = useState({ ...PLAIN, instinct: on });
+  const [inWorld, setInWorld] = useState(false);
+  const editor = usePolled<Editor>(`editor?for=${machine.id}`, 60, () => false);
+  const brains = usePolled<(BrainChoice & { made?: string })[]>(`brains?for=${machine.id}`, 60, () => false);
+  const designs = (brains.value ?? []).filter((b) => b.made === "blocks" || b.made === "code").map((b) => b.label!);
+  const set = (part: Partial<typeof PLAIN>) => setMore((m) => ({ ...m, ...part }));
   const runs = usePolled<RunSummary[]>("runs", 5, () => true);
   const computer = usePolled<{ problems: string[] }>("computer", 5, () => true);
   const [goals, setGoals] = useState<Record<string, number>>({});
@@ -30,13 +71,18 @@ function NewRun({ setup, open }: Props) {
   const active = runs.value?.find((r) => isActive(r.state));
   const measured = runs.value?.find((r) => r.steps_per_second)?.steps_per_second ?? null;
   const minutes = 1 + timeLeft(0, steps * 1e6, measured ?? 55_000)!;
-  const changed = Object.keys(goals).length > 0 || steps !== 30;
+  const changed = Object.keys(goals).length > 0 || steps !== 30 || inWorld || JSON.stringify(more) !== JSON.stringify(PLAIN);
+  const mine = (runs.value ?? []).filter((r) => r.robot === machine.id);
+  const earlier = (runs.value ?? []).filter((r) => r.robot === machine.id && r.can_build_on);
 
   const start = async () => {
     setStarting(true);
     setError(null);
     try {
-      open((await ask<{ id: string }>("runs", { goals, steps: steps * 1e6 })).id);
+      const world = inWorld ? (await ask<{ now: object }>("worlds")).now : {};
+      const name = more.injury ? "injured" : more.instinct ? "hybrid" : { legs: "walk", wheels: "drive", rotors: "fly" }[machine.kind];
+      const what = { ...more, name, world, goals, robot: machine.id, steps: steps * 1e6 };
+      open((await ask<{ id: string }>("runs", what)).id);
     } catch (e) {
       setError((e as Error).message);
       setStarting(false);
@@ -45,9 +91,9 @@ function NewRun({ setup, open }: Props) {
 
   return (
     <aside className="side" aria-label="Train">
-      <h2>Train your own dog</h2>
+      <h2>Train your own {words.one}</h2>
       <p className="soft">
-        4,096 copies of the dog practise at once and{" "}
+        4,096 copies of the {words.one} practise at once and{" "}
         <dfn title="Reinforcement learning: PPO on a sum of weighted reward terms">earn points</dfn> for doing what
         you ask. Choose what earns points, then watch it learn.
       </p>
@@ -73,6 +119,86 @@ function NewRun({ setup, open }: Props) {
         value={steps}
         onChange={setSteps}
       />
+      <details className="more" open={!!on}>
+        <summary>More ways to train</summary>
+        <Pick
+          label="Carry on from"
+          value={more.start_from}
+          options={[["", "Nothing, start new"], ...earlier.map((r) => [r.id, `${runName(r.id)}${kindOf(r)}`] as const)]}
+          onChange={(start_from) => setMore({ ...PLAIN, injury: more.injury, start_from })}
+        />
+        <p className="soft">
+          {more.start_from
+            ? "It keeps the brain and senses it already has, and practises more with the settings here."
+            : "Pick an earlier one to teach it something new, such as walking with a limp leg."}
+        </p>
+        {!more.start_from && (
+          <>
+            <Pick
+              label="Instinct"
+              value={more.instinct}
+              options={[["", "None, learn everything"], ...designs.map((d) => [d, d] as const)]}
+              onChange={(instinct) => set({ instinct })}
+            />
+            <p className="soft">
+              An instinct is a brain you built. The{" "}
+              <dfn title="A residual policy: action = instinct + scale x network output">network learns to correct it</dfn>{" "}
+              instead of starting from nothing. That's a hybrid.
+            </p>
+            {more.instinct && (
+              <Slider
+                plain="Freedom to correct"
+                help="How much the network may change what the instinct says."
+                technical="Residual scale"
+                min={0.1}
+                max={1.5}
+                step={0.1}
+                default={0.5}
+                unit="x"
+                value={more.correction}
+                onChange={(correction) => set({ correction })}
+              />
+            )}
+            <Slider
+              plain="Rhythm"
+              help="A clock it can feel, which helps with regular steps. 0 means none."
+              technical="Adds sin and cos of a phase clock to the observation"
+              min={0}
+              max={5}
+              step={0.5}
+              default={0}
+              unit=" ticks a second"
+              value={more.rhythm}
+              onChange={(rhythm) => set({ rhythm })}
+            />
+            <SensorTicks
+              all={Object.keys(editor.value?.sensors ?? {})}
+              used={more.sensors}
+              onChange={(sensors) => set({ sensors })}
+            />
+            <label className="tick">
+              <input
+                type="checkbox"
+                checked={more.real_senses}
+                onChange={(e) => set({ real_senses: e.target.checked })}
+              />
+              Only senses a real robot has
+            </label>
+            <p className="soft">Leaves out exact speed, which real robots can't feel. Choose this if you'll export it to one.</p>
+          </>
+        )}
+        <Pick
+          label="Injury"
+          value={more.injury}
+          options={[["", "None"], ["any", "A different limb each"], ...machine.limbs.map((l) => [l, `Limp ${l}`] as const)]}
+          onChange={(injury) => set({ injury })}
+        />
+        <label className="tick">
+          <input type="checkbox" checked={inWorld} onChange={(e) => setInWorld(e.target.checked)} />
+          Practise in the world on show
+        </label>
+        <p className="soft">Uses the obstacles from the World screen. This makes practice slower.</p>
+      </details>
       {computer.value?.problems.map((p) => (
         <p className="warning" key={p}>
           {p}
@@ -85,7 +211,7 @@ function NewRun({ setup, open }: Props) {
       )}
       {active ? (
         <p className="warning">
-          One dog is already training.{" "}
+          Something is already training.{" "}
           <button className="link" onClick={() => open(active.id)}>
             Watch it learn
           </button>
@@ -100,9 +226,11 @@ function NewRun({ setup, open }: Props) {
               onClick={() => {
                 setGoals({});
                 setSteps(30);
+                setMore(PLAIN);
+                setInWorld(false);
               }}
             >
-              Reset sliders
+              Reset all
             </button>
           )}
         </div>
@@ -111,15 +239,19 @@ function NewRun({ setup, open }: Props) {
         Takes about {duration(minutes)}
         {measured ? ", going by your earlier runs." : " on a laptop with an RTX 4050."}
       </p>
-      {!!runs.value?.length && (
+      {!!mine.length && (
         <>
-          <h3>Your dogs</h3>
+          <h3>Trained here</h3>
           <ul className="list">
-            {runs.value.map((r) => (
+            {mine.map((r) => (
               <li key={r.id}>
                 <button onClick={() => open(r.id)}>
                   <b>{runName(r.id)}</b>
-                  <span>{outcome(r)}</span>
+                  <span>
+                    {kindOf(r).slice(2)}
+                    {kindOf(r) && ". "}
+                    {outcome(r)}
+                  </span>
                 </button>
               </li>
             ))}
@@ -130,12 +262,13 @@ function NewRun({ setup, open }: Props) {
   );
 }
 
-function RunPanel({ setup, runId, open, watching, watch }: Props & { runId: string }) {
+function RunPanel({ kinds, setup, runId, open, watching, watch }: Props & { runId: string }) {
   const { value: run, error, refresh } = usePolled<Run>(
     `runs/${encodeURIComponent(runId)}`,
     2,
     (r) => isActive(r.state) || r.tests.length < r.checkpoints.length,
   );
+  const words = WORDS[kinds[run?.robot ?? ""] ?? "legs"];
   const [follow, setFollow] = useState(true);
   const [problem, setProblem] = useState<string | null>(null);
   const newest = run?.newest ?? null;
@@ -174,10 +307,10 @@ function RunPanel({ setup, runId, open, watching, watch }: Props & { runId: stri
   return (
     <aside className="side" aria-label="Training run">
       <button className="link" onClick={() => open(null)}>
-        Back to all dogs
+        Back
       </button>
-      <h2>{TITLES[run.state]}</h2>
-      <p aria-live="polite">{situation(run)}</p>
+      <h2>{run.state === "running" ? words.title : TITLES[run.state]}</h2>
+      <p aria-live="polite">{situation(run, words)}</p>
       {run.reason && <p className="warning">{run.reason}</p>}
       {problem && (
         <p className="warning" role="alert">
@@ -201,13 +334,13 @@ function RunPanel({ setup, runId, open, watching, watch }: Props & { runId: stri
         )}
       </div>
 
-      <h3>Can it walk?</h3>
+      <h3>{words.can}</h3>
       <p className="soft">
         Each saved brain takes the same{" "}
-        <dfn title="walk-flat@1: 10 fixed starts, no falls, within 0.15 m/s of the command in at least 9">
-          walking test
+        <dfn title="walk-flat@1 or move@1: 10 fixed starts, no falls, within 0.15 m/s of the command in at least 9">
+          {words.test} test
         </dfn>
-        : walk at 0.5 metres a second for 10 seconds, 10 times. Click a dot to watch that brain.
+        : move at 0.5 metres a second for 10 seconds, 10 times. Click a dot to watch that brain.
       </p>
       <Chart
         label={`Walking speed of ${run.tests.length} saved brains. The table below has the numbers.`}
@@ -231,10 +364,10 @@ function RunPanel({ setup, runId, open, watching, watch }: Props & { runId: stri
 
       <h3>Practice score</h3>
       <p className="soft">
-        Average points in the last 100 tries. A dog can score well without walking, for example by
-        standing safely still. Engineers call that{" "}
+        Average points in the last 100 tries. A machine can score well without doing its job, for example by
+        staying safely still. Engineers call that{" "}
         <dfn title="Scoring well without doing what was intended">reward hacking</dfn>, and it's why there is a
-        separate walking test.
+        separate test.
       </p>
       <Chart
         label={`Practice score, now ${scores.at(-1)?.score?.toFixed(0) ?? "not known yet"}`}
@@ -276,6 +409,8 @@ function RunPanel({ setup, runId, open, watching, watch }: Props & { runId: stri
         {changes.length
           ? `Changed goals: ${changes.map((g) => `${g.plain.toLowerCase()} ${run.goals[g.name]}${g.unit}`).join(", ")}. `
           : "Standard goals. "}
+        {kindOf(run) && `This one: ${kindOf(run).slice(2)}. `}
+        {run.real_senses && "It only uses senses a real robot has. "}
         Seed {run.seed}. Everything is saved in runs/{run.id}.
       </p>
     </aside>
@@ -284,7 +419,7 @@ function RunPanel({ setup, runId, open, watching, watch }: Props & { runId: stri
 
 const TITLES: Record<Run["state"], string> = {
   starting: "Getting ready",
-  running: "Learning to walk",
+  running: "Learning",
   pausing: "Saving",
   paused: "Paused",
   stopped: "Stopped",
@@ -293,25 +428,36 @@ const TITLES: Record<Run["state"], string> = {
   done: "Training finished",
 };
 
-function situation(run: Run): string {
+function situation(run: Run, words: Words): string {
   if (isActive(run.state) && !run.progress.length)
-    return "Setting up thousands of dogs on the graphics card. This takes about a minute.";
+    return "Setting up thousands of copies on the graphics card. This takes about a minute.";
   const first = run.first_walk_steps;
   const when = first === null ? null : minutesAt(run.progress, first);
   const walked =
     first === null
       ? run.state === "done" && run.tests.length === run.checkpoints.length
-        ? " It never passed the walking test."
+        ? ` It never passed the ${words.test} test.`
         : ""
-      : ` It first passed the walking test after ${duration(when ?? 0)}.`;
+      : ` It first passed the ${words.test} test after ${duration(when ?? 0)}.`;
   const amount = `${millions(run.steps_done)} of ${millions(run.steps_total)} steps`;
   if (run.state !== "running") return `${amount}, ${duration(run.minutes)} of practice.${walked}`;
   const left = timeLeft(run.steps_done, run.steps_total, run.steps_per_second);
   return `${amount}. About ${duration(left ?? 0)} left.${walked}`;
 }
 
+/** ", hybrid on Trot" and so on, for telling runs apart. */
+function kindOf(r: RunSummary): string {
+  const found = [];
+  if (r.instinct) found.push(`hybrid on ${r.instinct}`);
+  if (r.start_from) found.push("trained further");
+  if (r.injury) found.push(r.injury === "any" ? "limp limbs" : `limp ${r.injury}`);
+  if (r.sensors.length) found.push(`with ${r.sensors.join(" and ")}`);
+  if (r.obstacles) found.push("among obstacles");
+  return found.map((f) => `, ${f}`).join("");
+}
+
 function outcome(r: RunSummary): string {
   if (isActive(r.state)) return "Training now";
-  const walks = r.first_walk_steps !== null ? "learned to walk" : "no walking test passed";
+  const walks = r.first_walk_steps !== null ? "passed its test" : "test not passed";
   return `${TITLES[r.state]}, ${millions(r.steps_done)} steps, ${walks}`;
 }
