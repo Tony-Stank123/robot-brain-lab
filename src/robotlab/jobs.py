@@ -4,6 +4,7 @@ Everything the app knows about a run comes from the files in its folder. So runs
 command line show up too, and nothing is lost if the app closes.
 """
 
+import dataclasses
 import json
 import multiprocessing as mp
 import signal
@@ -15,6 +16,7 @@ from .runs import (
     STEPS_PER_ROUND,
     ConfigError,
     TrainConfig,
+    as_csv,
     load_config,
     new_run,
     read_rows,
@@ -170,6 +172,7 @@ class TrainingJobs:
             "instinct": config.instinct.get("name", ""),
             "sensors": list(config.sensors),
             "rhythm": config.rhythm,
+            "memory": config.memory,
             "real_senses": config.real_senses,
             "obstacles": len(config.world.get("objects", ())),
             "injury": config.injury,
@@ -190,6 +193,31 @@ class TrainingJobs:
             "tests": tests,
             "checkpoints": checkpoints,
         }
+
+    def everything(self, name: str) -> dict[str, Any]:
+        """All settings and every logged number of a run, thinned to at most 300 rows."""
+        run = self._folder(name)
+        rows = read_rows(run / "metrics.jsonl")
+        config = load_config(run)
+        per_round = config.robots * STEPS_PER_ROUND
+        thin = rows[:: max(1, len(rows) // 300)]
+        columns = list(dict.fromkeys(k for row in thin for k in row))
+        manifest = run / "manifest.json"
+        return {
+            "id": name,
+            "config": dataclasses.asdict(config),
+            "manifest": json.loads(manifest.read_text("utf8")) if manifest.exists() else {},
+            "steps": [(row["round"] + 1) * per_round for row in thin],
+            "metrics": {
+                c: [v if isinstance(v := row.get(c), (int, float)) else None for row in thin]
+                for c in columns
+                if c not in ("round", "warming_up")
+            },
+            "tests": read_rows(run / "tests.jsonl"),
+        }
+
+    def table(self, name: str) -> str:
+        return as_csv(read_rows(self._folder(name) / "metrics.jsonl"))
 
     def config(self, name: str) -> TrainConfig:
         return load_config(self._folder(name))

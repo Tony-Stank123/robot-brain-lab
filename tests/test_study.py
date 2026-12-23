@@ -58,3 +58,26 @@ def test_a_tiny_study_runs_and_goes_on_where_it_was(tmp_path):
     (tmp_path / "s.toml").write_text((tmp_path / "s.toml").read_text().replace("[0]", "[0, 1]"))
     with pytest.raises(ConfigError, match="new name"):
         run_study(Study.load(tmp_path / "s.toml"), folder, "cpu")
+
+
+@pytest.mark.parametrize("kind", ["svg", "pdf"])
+def test_curves_can_be_saved_for_a_paper(tmp_path, kind):
+    from robotlab.plot import plot
+
+    entries = {}
+    for method in ("learning", "hybrid"):
+        for seed in (0, 1, 2):
+            run = tmp_path / f"{method}{seed}"
+            run.mkdir()
+            rows = [{"steps": s * 10**6, "speed": s / 10 + seed / 50} for s in range(1, 6)]
+            (run / "tests.jsonl").write_text("\n".join(map(json.dumps, rows)))
+            entries[f"{method}/{seed}"] = {
+                "method": method,
+                "seed": seed,
+                "run": run.name,
+                "curve": [],
+            }
+    (tmp_path / "results.json").write_text(json.dumps({"entries": entries}))
+    plot([tmp_path], tmp_path / f"curves.{kind}")
+    data = (tmp_path / f"curves.{kind}").read_bytes()
+    assert len(data) > 5000 and data[:4] in (b"<?xm", b"%PDF")

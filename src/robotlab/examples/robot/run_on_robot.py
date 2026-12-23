@@ -74,6 +74,8 @@ class Brain:
     def reset(self) -> None:
         self.last_action = np.zeros(len(self.offset))
         self.phase = 0.0
+        m = self.about["memory"]
+        self.past = np.zeros((m["moments"], sum(m["senses"].values())))
         if self.instinct:
             self.instinct.reset()
 
@@ -96,6 +98,10 @@ class Brain:
             senses["height_error"] = np.array([target_height - float(senses["height"])])
         for name, code in self.sensors.items():
             senses[name] = code.read(senses)
+        if len(self.past):
+            now = np.concatenate([senses[n] for n in a["memory"]["senses"]])
+            senses["memory"] = self.past.ravel()
+            self.past = np.vstack([now, self.past[:-1]])
         if a["rhythm"]:
             angle = 2 * math.pi * self.phase
             senses["rhythm"] = np.array([math.sin(angle), math.cos(angle)])

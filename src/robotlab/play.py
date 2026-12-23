@@ -93,7 +93,7 @@ def _run(stage: dict, pipe: Connection) -> None:
     try:
         world = World.from_dict(stage["world"])
         players = [player(stage["brain"])]
-        command, weak, grip = (0.0, 0.0, 0.0), {}, world.grip
+        command, weak, grip, load, slope = (0.0, 0.0, 0.0), {}, world.grip, 0.0, 0.0
         paused, seq, speed, problem = False, 0, 1.0, stage.get("problem")
         due = mark = last_sent = time.perf_counter()
         mark_time = 0.0
@@ -114,6 +114,8 @@ def _run(stage: dict, pipe: Connection) -> None:
                         "problem": problem,
                         "weak": weak,
                         "grip": grip,
+                        "load": load,
+                        "slope": slope,
                         "target_height": players[0].sim.target_height,
                         "rival": others[0] if others else None,
                         "scene": stage["version"],
@@ -132,7 +134,7 @@ def _run(stage: dict, pipe: Connection) -> None:
                         world = World.from_dict(stage["world"])
                         brains = [stage["brain"], *([stage["rival"]] if stage["rival"] else [])]
                         players = [player(b) for b in brains]
-                        weak, grip, problem = {}, world.grip, None
+                        weak, grip, load, slope, problem = {}, world.grip, 0.0, 0.0, None
                     except (OSError, ValueError, SyntaxError) as error:
                         stage, world, players = old[0] | {"version": value["version"]}, *old[1:]
                         problem = f"Could not use '{value['brain']['label']}': {error}"
@@ -161,6 +163,14 @@ def _run(stage: dict, pipe: Connection) -> None:
                     grip = value
                     for sim in sims:
                         sim.set_grip(value)
+                elif name == "load":
+                    load = value
+                    for sim in sims:
+                        sim.set_load(value)
+                elif name == "slope":
+                    slope = value
+                    for sim in sims:
+                        sim.set_slope(value)
                 elif name == "limb":
                     limb, strength = value
                     if limb in sims[0].robot.limbs:
@@ -168,7 +178,7 @@ def _run(stage: dict, pipe: Connection) -> None:
                         for sim in sims:
                             sim.set_strength(limb, strength)
                 elif name == "heal":
-                    weak, grip = {}, world.grip
+                    weak, grip, load, slope = {}, world.grip, 0.0, 0.0
                     for sim in sims:
                         sim.heal()
                         sim.set_grip(world.grip)
@@ -323,6 +333,12 @@ class PlaySession:
 
     def grip(self, grip: float) -> None:
         self._send("grip", max(0.02, min(2.0, *_numbers(grip))))
+
+    def load(self, kilograms: float) -> None:
+        self._send("load", max(0.0, min(20.0, *_numbers(kilograms))))
+
+    def slope(self, degrees: float) -> None:
+        self._send("slope", max(-30.0, min(30.0, *_numbers(degrees))))
 
     def limb(self, name: str, strength: float) -> None:
         self._send("limb", (str(name), max(0.0, min(1.0, *_numbers(strength)))))

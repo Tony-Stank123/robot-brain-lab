@@ -4,7 +4,6 @@ The pack is driven through the simulator before it is handed over. Nothing here 
 hardware, and the pack says so.
 """
 
-import csv
 import importlib.util
 import shutil
 import tempfile
@@ -22,7 +21,7 @@ from .library import open_brain
 from .physics import physics_hash
 from .robots import load_robot
 from .robots.base import PREFIX, Robot
-from .runs import read_rows, write_json
+from .runs import as_csv, read_rows, write_json
 from .simulation import Simulation
 
 CONTROLLER = Path(__file__).parent / "examples" / "robot" / "run_on_robot.py"
@@ -35,6 +34,7 @@ MEANINGS = {
     "last_action": "the previous action, before offset and scale",
     "command": "asked speed: forward m/s, left m/s, turning left rad/s",
     "height_error": "asked height minus height, in metres",
+    "memory": "the senses in `memory`, for that many past decisions, newest first. Zeros at the start",
     "rhythm": "sine and cosine of a clock",
     "instinct": "what the instinct wants to do",
 }
@@ -93,6 +93,7 @@ def _describe(robot: Robot, senses: dict[str, int], extras: dict[str, Any]) -> d
         "robot_senses": [*robot.senses, *extras.get("sensors", {})],
         "meanings": {n: MEANINGS.get(n, "your own sensor") for n in senses},
         "rhythm": extras.get("rhythm", 0),
+        "memory": extras.get("memory") or {"moments": 0, "senses": {}},
         "correction": extras.get("scale", 0.5),
         "strongest_action": STRONGEST,
         "network": True,
@@ -175,11 +176,7 @@ def _write_training(run: Path, folder: Path) -> bool:
             shutil.copyfile(run / name, folder / name)
     for name, table in (("training.csv", rows), ("tests.csv", read_rows(run / "tests.jsonl"))):
         if table:
-            columns = list(dict.fromkeys(k for row in table for k in row))
-            with (folder / name).open("w", newline="", encoding="utf8") as f:
-                writer = csv.DictWriter(f, columns)
-                writer.writeheader()
-                writer.writerows(table)
+            (folder / name).write_text(as_csv(table), encoding="utf8", newline="")
     return True
 
 

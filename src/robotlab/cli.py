@@ -1,6 +1,7 @@
 """The `robotlab` command line."""
 
 import argparse
+import json
 import socket
 import sys
 import threading
@@ -112,6 +113,15 @@ def deploy(path: str, robot: str | None, out: str | None) -> int:
     return 0
 
 
+def parameters(robot: str) -> int:
+    """Print every number that [expert] in a settings file can change."""
+    from .tasks import expert_settings
+
+    for path, value in expert_settings(robot).items():
+        print(f'"{path}" = {str(value).lower() if isinstance(value, bool) else value}')
+    return 0
+
+
 def study(config: str) -> int:
     """Compare several ways of making a brain. Stop it with Ctrl+C, and start it again to go on."""
     from .runs import ConfigError
@@ -145,6 +155,42 @@ def resume(run: str) -> int:
         print(f"Training stopped: {e}")
         return 1
     print(f"Done. Test it with: robotlab eval {Path(run) / 'brain.pt'}")
+    return 0
+
+
+def rerun(run: str, folder: str) -> int:
+    """Train again with exactly the settings of an earlier run."""
+    from .physics import physics_hash
+    from .robots import load_robot
+    from .runs import load_config
+
+    try:
+        config = load_config(Path(run))
+        manifest = json.loads((Path(run) / "manifest.json").read_text(encoding="utf8"))
+    except (OSError, ValueError) as e:
+        print(f"Can't read {run}: {e}")
+        return 1
+    if manifest.get("physics") != physics_hash(load_robot(config.robot).build_model()):
+        print("Warning: the physics has changed since that run, so results will differ.")
+    print(
+        "Same settings and seed. Graphics cards don't repeat sums exactly, so expect similar, not equal."
+    )
+    from .train import train as run_training
+
+    run_training(config, Path(folder))
+    return 0
+
+
+def plot(paths: list[str], out: str, metric: str) -> int:
+    """Learning curves for papers and slides: a study with confidence bands, or single runs."""
+    from .plot import plot as draw
+
+    try:
+        draw([Path(p) for p in paths], Path(out), metric)
+    except (OSError, ValueError, KeyError) as e:
+        print(f"Can't plot this: {e}")
+        return 1
+    print(f"Saved {out}")
     return 0
 
 
@@ -182,7 +228,6 @@ def torture(path: str) -> int:
 def evaluate(path: str, suite_name: str | None, video: str | None) -> int:
     """Judge a trained brain. Exit code 0 means it passed."""
     import dataclasses
-    import json
 
     from .evaluate import SUITES, suite_for
     from .evaluate import evaluate as run_suite
@@ -253,12 +298,23 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--runs", default="runs", help="folder for run records")
     p = commands.add_parser("resume", help="continue a paused or interrupted training run")
     p.add_argument("run", help="run folder, such as runs/2026-12-23_002301_walk_s0")
+    p = commands.add_parser("parameters", help="list every number an expert can change")
+    p.add_argument("--robot", default="unitree_go1")
     p = commands.add_parser("study", help="compare several methods over several seeds")
     p.add_argument("config", help="study file, such as configs/instinct-study.toml")
     p = commands.add_parser("deploy", help="pack a brain and its training data for a real robot")
     p.add_argument("brain", help="brain file, such as runs/.../brain.pt or brains/name.json")
     p.add_argument("--robot", help="default: the machine it was made for")
     p.add_argument("--out", help="zip file to write")
+    p = commands.add_parser("rerun", help="train again with the settings of an earlier run")
+    p.add_argument("run", help="run folder")
+    p.add_argument("--runs", default="runs", help="folder for run records")
+    p = commands.add_parser("plot", help="save learning curves as SVG, PDF or PNG")
+    p.add_argument("paths", nargs="+", help="one study folder, or one or more run folders")
+    p.add_argument("--out", default="curves.svg")
+    p.add_argument(
+        "--metric", default="", help="any column of training.csv. Default: speed in the test"
+    )
     commands.add_parser("doctor", help="check that this computer is ready to train")
     p = commands.add_parser("eval", help="test a trained brain")
     p.add_argument("brain", help="brain file, such as runs/.../brain.pt")
@@ -275,6 +331,12 @@ def main(argv: list[str] | None = None) -> int:
         return train(args.config, args.seed, args.steps, args.runs)
     if args.command == "deploy":
         return deploy(args.brain, args.robot, args.out)
+    if args.command == "parameters":
+        return parameters(args.robot)
+    if args.command == "rerun":
+        return rerun(args.run, args.runs)
+    if args.command == "plot":
+        return plot(args.paths, args.out, args.metric)
     if args.command == "study":
         return study(args.config)
     if args.command == "resume":

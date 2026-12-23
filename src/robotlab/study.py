@@ -25,7 +25,7 @@ from .runs import (
     ConfigError,
     TrainConfig,
     TrainingLock,
-    _filled_in,
+    filled_in,
     read_rows,
     write_json,
 )
@@ -76,7 +76,7 @@ class Study:
                     methods.append(Method(name, design=design))
                 else:
                     values = {**d.get("base", {}), **settings, "name": name}
-                    methods.append(Method(name, TrainConfig(**_filled_in(values, path.parent))))
+                    methods.append(Method(name, TrainConfig(**filled_in(values, path.parent))))
             return cls(d["name"], tuple(d["seeds"]), tuple(methods), d.get("retrain", {}))
         except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError) as e:
             raise ConfigError(f"Can't use {path}: {type(e).__name__} {e}") from e
@@ -323,3 +323,30 @@ def table(done: dict[str, Any]) -> str:
 
 def _number(x: float) -> str:
     return f"{x / 1e6:.1f}M" if abs(x) >= 1e5 else f"{x:.2f}" if abs(x) < 100 else f"{x:.0f}"
+
+
+def all_studies(folder: Path = STUDIES) -> list[dict[str, Any]]:
+    """Every study with its results so far, newest first."""
+    found = []
+    files = sorted(folder.glob("*/results.json"), key=lambda f: f.stat().st_mtime, reverse=True)
+    for file in files:
+        try:
+            done = json.loads(file.read_text(encoding="utf8"))
+            s = done["settings"]
+            learned = [m for m, c in s["methods"].items() if "only" not in c]
+            last = "retrained_success" if s["retrain"] else "success"
+            finished = [e for e in done["entries"].values() if e["seed"] is not None and last in e]
+            found.append(
+                {
+                    "name": s["name"],
+                    "methods": list(s["methods"]),
+                    "seeds": s["seeds"],
+                    "finished": len(finished),
+                    "total": len(learned) * len(s["seeds"]),
+                    "rows": summary(done),
+                    "curves": {k: e["curve"] for k, e in done["entries"].items() if "curve" in e},
+                }
+            )
+        except (OSError, ValueError, KeyError):
+            continue  # being written, or from another version
+    return found

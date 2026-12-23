@@ -30,7 +30,7 @@ STRONGEST = 5.0  # a hybrid's combined action never goes past this
 
 
 class Extras:
-    """What a brain has besides its network: a rhythm clock, your sensors, and an instinct.
+    """What a brain has besides its network: a memory, a rhythm clock, your sensors, and an instinct.
 
     Playing and training both use this class, so they can't drift apart. The network feels the extra
     senses after the ordinary ones. With an instinct, it only gives a correction:
@@ -42,6 +42,10 @@ class Extras:
         s = settings or {}
         self.settings = s
         self.rhythm = float(s.get("rhythm", 0.0))
+        memory = s.get("memory") or {"moments": 0, "senses": {}}
+        self.moments = int(memory["moments"])  # past moments it still feels, newest first
+        self._remembered: dict[str, int] = memory["senses"]
+        self._past: Tensor | None = None
         self.sensors = tuple(Sensor(n, text) for n, text in s.get("sensors", {}).items())
         self.scale = float(s.get("scale", 0.5))
         self.instinct: CodeBrain | None = None
@@ -63,6 +67,8 @@ class Extras:
     @property
     def sizes(self) -> dict[str, int]:
         sizes = {s.name: s.size for s in self.sensors}
+        if self.moments:
+            sizes["memory"] = self.moments * sum(self._remembered.values())
         if self.rhythm:
             sizes["rhythm"] = 2
         if self.instinct:
@@ -71,9 +77,11 @@ class Extras:
 
     def reset(self, env_ids: Tensor | None = None) -> None:
         if env_ids is None:
-            self._phase = None
-        elif self._phase is not None:
-            self._phase[env_ids] = 0
+            self._phase = self._past = None
+        else:
+            for kept in (self._phase, self._past):
+                if kept is not None:
+                    kept[env_ids] = 0
         if self.instinct:
             self.instinct.reset(env_ids)
 
@@ -81,6 +89,12 @@ class Extras:
         """Call once per decision. `senses` must already hold what the sensors measured."""
         extra = {s.name: senses[s.name] for s in self.sensors}
         some = senses["gravity"]
+        if self.moments:
+            now = torch.cat([senses[name] for name in self._remembered], dim=1)
+            if self._past is None:
+                self._past = now.new_zeros(len(now), self.moments, now.shape[1])
+            extra["memory"] = self._past.flatten(1)
+            self._past = torch.cat([now[:, None], self._past[:, :-1]], dim=1)
         if self.rhythm:
             if self._phase is None:
                 self._phase = torch.zeros(some.shape[0], device=some.device)

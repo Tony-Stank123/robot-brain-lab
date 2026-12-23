@@ -12,6 +12,7 @@ import {
 } from "./api";
 import { SensorTicks } from "./Build";
 import type { Editor } from "./designs";
+import { advice } from "./advice";
 import { Chart } from "./Chart";
 import { Pick, RealRobot, Slider } from "./ui";
 import { duration, millions, minutesAt, timeLeft } from "./chart-maths";
@@ -49,6 +50,7 @@ const PLAIN = {
   correction: 0.5,
   sensors: [] as string[],
   rhythm: 0,
+  memory: 0,
   real_senses: false,
   injury: "",
   start_from: "",
@@ -170,6 +172,18 @@ function NewRun({ machine, setup, open, on }: Props & { on: string }) {
               unit=" ticks a second"
               value={more.rhythm}
               onChange={(rhythm) => set({ rhythm })}
+            />
+            <Slider
+              plain="Memory"
+              help="Past moments it can still feel, 0.02 seconds apart. More memory makes practice slower."
+              technical="Stacks past observations: a frame history for the policy and the critic"
+              min={0}
+              max={10}
+              step={1}
+              default={0}
+              unit=" moments"
+              value={more.memory}
+              onChange={(memory) => set({ memory })}
             />
             <SensorTicks
               all={Object.keys(editor.value?.sensors ?? {})}
@@ -317,6 +331,7 @@ function RunPanel({ kinds, setup, runId, open, watching, watch }: Props & { runI
           {problem}
         </p>
       )}
+      {advice(run) && <p className="advice">{advice(run)}</p>}
       <progress max={run.steps_total} value={run.steps_done} aria-label="Practice done" />
       <div className="actions">
         {isActive(run.state) && (
@@ -332,6 +347,9 @@ function RunPanel({ kinds, setup, runId, open, watching, watch }: Props & { runI
         {!follow && (
           <button onClick={() => setFollow(true)}>Watch the newest brain</button>
         )}
+        <a className="button" href={`#lab/${encodeURIComponent(runId)}`}>
+          Open in Lab
+        </a>
         {newest !== null && !isActive(run.state) && <RealRobot brain={`${runId}/${watched ?? newest}`} />}
       </div>
 
@@ -453,6 +471,7 @@ function kindOf(r: RunSummary): string {
   if (r.start_from) found.push("trained further");
   if (r.injury) found.push(r.injury === "any" ? "limp limbs" : `limp ${r.injury}`);
   if (r.sensors.length) found.push(`with ${r.sensors.join(" and ")}`);
+  if (r.memory) found.push("with memory");
   if (r.obstacles) found.push("among obstacles");
   return found.map((f) => `, ${f}`).join("");
 }

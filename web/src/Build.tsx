@@ -26,6 +26,7 @@ export function Build({ machine, running, watch, hybrid }: Props) {
   const [shown, setShown] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const timer = useRef(0);
+  const history = useRef<{ time: number; drawing: Drawing }[]>([]);
   const mine = (brains.value ?? []).filter((b) => b.made === "blocks" || b.made === "code");
   const names = new Set((brains.value ?? []).map((b) => b.label));
 
@@ -33,6 +34,7 @@ export function Build({ machine, running, watch, hybrid }: Props) {
     clearTimeout(timer.current);
     setDesign(next);
     setOpened((n) => n + 1);
+    history.current = [];
     setProblem(null);
     setShown(null);
   }, []);
@@ -76,7 +78,20 @@ export function Build({ machine, running, watch, hybrid }: Props) {
     if (isRunning && next.kind === "blocks") timer.current = window.setTimeout(() => void run(next), 600);
   };
   const changeBlocks = useRef<(d: Drawing) => void>(() => {});
-  changeBlocks.current = (blocks) => change({ blocks });
+  changeBlocks.current = (blocks) => {
+    // A drag is hundreds of small changes, but one thing to undo
+    const now = performance.now();
+    const last = history.current.at(-1);
+    if (last && now - last.time < 700) last.time = now;
+    else history.current.push({ time: now, drawing: design!.blocks! });
+    change({ blocks });
+  };
+  const undo = () => {
+    const last = history.current.pop();
+    if (!last) return;
+    change({ blocks: last.drawing });
+    setOpened((n) => n + 1); // draw the canvas afresh
+  };
   const onBlocks = useCallback((d: Drawing) => changeBlocks.current(d), []);
 
   const code = async () => {
@@ -153,6 +168,14 @@ export function Build({ machine, running, watch, hybrid }: Props) {
           </div>
           <Suspense fallback={<p className="soft">Opening the editor</p>}>
             {design.kind === "blocks" ? (
+              <div
+                className="undoable"
+                onKeyDown={(e) => {
+                  if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "z" || e.target instanceof HTMLInputElement) return;
+                  e.preventDefault();
+                  undo();
+                }}
+              >
               <Blocks
                 key={`${opened} ${editor.value.robot}`}
                 editor={editor.value}
@@ -160,6 +183,7 @@ export function Build({ machine, running, watch, hybrid }: Props) {
                 wrong={problem?.node ?? null}
                 onChange={onBlocks}
               />
+              </div>
             ) : (
               <>
                 <Code label="Your brain in Python" text={design.code!} onChange={(text) => change({ code: text })} />
@@ -176,6 +200,11 @@ export function Build({ machine, running, watch, hybrid }: Props) {
             <button className="main" disabled={saving} onClick={() => void run(design)}>
               {saving ? "Checking" : isRunning ? "Save and restart" : "Run it"}
             </button>
+            {design.kind === "blocks" && (
+              <button disabled={!history.current.length} onClick={undo} title="Ctrl+Z">
+                Undo
+              </button>
+            )}
             {design.kind === "blocks" && <button onClick={() => void code()}>Show me the code</button>}
             {design.name && names.has(design.name) && (
               <>
@@ -212,7 +241,9 @@ export function Build({ machine, running, watch, hybrid }: Props) {
             </label>
           </div>
           {isRunning && design.kind === "blocks" && (
-            <p className="soft">It's running. Changes reach the machine as you make them.</p>
+            <p className="soft">
+              It's running. Changes reach the machine as you make them. To keep a copy, change the name and run it again.
+            </p>
           )}
           {shown !== null && (
             <>

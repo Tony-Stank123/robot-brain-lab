@@ -95,9 +95,46 @@ nav a[aria-current] {
   color: var(--chalk);
   border-color: var(--marigold);
 }
+.help {
+  display: grid;
+  justify-items: end;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+.missions {
+  margin: 0;
+  padding: 0 1rem 0.8rem;
+  list-style: none;
+}
+.missions li {
+  padding: 0.25rem 0;
+}
+.missions a {
+  color: var(--chalk);
+}
+.missions .done :is(a, span),
+.missions small {
+  color: var(--chalk-soft);
+}
+.missions small {
+  display: block;
+}
+.advice {
+  padding: 0.6rem 0.8rem;
+  background: var(--navy);
+  border-radius: 0.6rem;
+}
+.undoable {
+  display: contents;
+}
+.building header {
+  gap: 0.4rem 0.8rem;
+}
+.building nav a {
+  padding-inline: 0.55rem;
+}
 header details {
   pointer-events: auto;
-  margin-left: auto;
   max-width: 23rem;
   background: var(--panel);
   border-radius: 0.6rem;
@@ -213,7 +250,10 @@ button:disabled {
   outline-offset: 2px;
 }
 
-button.link {
+a.link {
+  font-weight: 600;
+}
+:is(a, button).link {
   padding: 0;
   border: 0;
   color: var(--marigold);
@@ -442,6 +482,95 @@ progress::-moz-progress-bar {
   stroke: var(--chalk);
   stroke-width: 3;
 }
+.legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 1rem;
+}
+.legend > span {
+  display: inline-flex;
+  align-items: center;
+}
+.legend i,
+.tip i {
+  display: inline-block;
+  width: 0.8rem;
+  height: 0.8rem;
+  margin-right: 0.4rem;
+  border-radius: 0.2rem;
+  background: currentColor;
+}
+/* Checked with the palette validator on this surface: colours stay apart for colour-blind readers */
+.slot0 {
+  color: #199e70;
+}
+.slot1 {
+  color: #c98500;
+}
+.slot2 {
+  color: #3987e5;
+}
+.slot3 {
+  color: #d55181;
+}
+.chart .line[class*="slot"],
+.chart .dot[class*="slot"] {
+  stroke: currentColor;
+}
+.chart .dot[class*="slot"] {
+  fill: currentColor;
+}
+.scroll {
+  overflow: auto;
+}
+.runs,
+.parameters {
+  max-height: 20rem;
+  flex-shrink: 0;
+}
+.wide table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+.wide :is(th, td) {
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+  font-weight: 400;
+  vertical-align: top;
+  border-top: 1px solid #1c4a40;
+  font-variant-numeric: tabular-nums;
+}
+.wide thead th {
+  position: sticky;
+  top: 0;
+  color: var(--chalk-soft);
+  background: var(--panel);
+  border: 0;
+}
+.wide td small {
+  display: block;
+  color: var(--chalk-soft);
+}
+.wide td.actions {
+  display: table-cell;
+}
+.wide td.actions > * {
+  margin-right: 0.8rem;
+}
+.parameters th {
+  overflow-wrap: anywhere;
+}
+.hidden {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.wide code {
+  padding: 0.05rem 0.3rem;
+  background: var(--surround);
+  border-radius: 0.3rem;
+}
 .tip {
   position: absolute;
   display: grid;
@@ -454,7 +583,6 @@ progress::-moz-progress-bar {
   pointer-events: none;
 }
 .axis {
-  margin-top: -0.7rem;
   font-size: 0.9rem;
 }
 
@@ -758,7 +886,8 @@ input[type="checkbox"] {
     flex-wrap: wrap;
     padding: 0.8rem 1rem;
   }
-  details {
+  .help {
+    justify-items: start;
     margin-left: 0;
   }
   .panel {

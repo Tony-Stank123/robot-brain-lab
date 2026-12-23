@@ -65,13 +65,16 @@ def test_a_hybrid_with_a_sensor_and_a_clock_matches(tmp_path):
     from robotlab.designs import sensor_text
 
     made = torch.Generator().manual_seed(0)
-    senses = load_robot("rover").senses | {"radar": 3, "rhythm": 2, "instinct": 4}
+    base = load_robot("rover").senses
+    memory = {"moments": 2, "senses": dict(base)}
+    more = {"memory": 2 * sum(base.values()), "radar": 3, "rhythm": 2, "instinct": 4}
+    senses = base | more
     n = sum(senses.values())
     code = compile_blocks(starter("rover"), "rover")
     contents = {
         "format": "robotlab/brain", "format_version": 1, "activation": "elu", "info": {"robot": "rover"},
         "senses": senses,
-        "extras": {"rhythm": 2.0, "scale": 0.3, "sensors": {"radar": sensor_text("radar")},
+        "extras": {"memory": memory, "rhythm": 2.0, "scale": 0.3, "sensors": {"radar": sensor_text("radar")},
                    "instinct": {"name": "x", "code": code, "sensors": {}}},
         "mean": torch.zeros(1, n), "spread": torch.ones(1, n),
         "layers": [{"weight": torch.randn(8, n, generator=made) / 5, "bias": torch.zeros(8)},

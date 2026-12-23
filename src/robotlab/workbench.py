@@ -11,7 +11,7 @@ def _work(what: str, value: dict[str, Any], pipe) -> None:
 
     from .blocks import BlockError
     from .designs import as_instinct, design_brain
-    from .programs import Sensor, check_brain, check_sensor
+    from .programs import Reward, Sensor, check_brain, check_reward, check_sensor
     from .robots import load_robot
 
     torch.set_num_threads(1)
@@ -22,6 +22,15 @@ def _work(what: str, value: dict[str, Any], pipe) -> None:
                 Sensor(value["name"], value["text"]), len(machine.joints), len(machine.foot_geoms)
             )
             pipe.send(("ok", None))
+        elif what == "reward":
+            machine = load_robot(value["robot"])
+            sizes = len(machine.joints), len(machine.foot_geoms), len(machine.motors)
+            check_reward(Reward(value["name"], value["text"]), *sizes)
+            pipe.send(("ok", None))
+        elif what == "parameters":
+            from .tasks import expert_settings
+
+            pipe.send(("ok", expert_settings(value["robot"])))
         elif what == "instinct":
             pipe.send(("ok", as_instinct(value)))
         else:

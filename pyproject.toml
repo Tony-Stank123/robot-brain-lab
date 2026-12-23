@@ -16,7 +16,7 @@ dependencies = [
 robotlab = "robotlab.cli:main"
 
 [dependency-groups]
-train = ["mjlab==1.6.2"]
+train = ["mjlab==1.6.2", "matplotlib==3.11.2"]
 dev = ["pytest==9.2.0", "httpx==0.29.0", "ruff==0.17.8"]
 
 [build-system]

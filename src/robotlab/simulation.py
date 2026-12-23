@@ -82,6 +82,8 @@ class Simulation:
             motor: int(np.flatnonzero(order == i)[0]) for i, motor in enumerate(self.robot.motors)
         }
         self.set_grip(world.grip)
+        self._own_mass = float(self.model.body_mass[self.trunk])
+        self.load, self.slope = 0.0, 0.0
         self.target_height = self.robot.standing_height  # only used by machines that fly
         self.command = (0.0, 0.0, 0.0)  # forward m/s, sideways m/s, turning rad/s
         self.reset()
@@ -110,7 +112,7 @@ class Simulation:
         senses = {
             "body_velocity": d.sensor(PREFIX + "imu_lin_vel").data,
             "body_rotation": d.sensor(PREFIX + "imu_ang_vel").data,
-            "gravity": -d.xmat[self.trunk].reshape(3, 3)[2],  # "down", as the body feels it
+            "gravity": self._down(),
             "joint_positions": d.qpos[self._qpos] - robot.standing_pose,
             "joint_speeds": d.qvel[self._qvel],
             "last_action": self._last_action,
@@ -123,6 +125,11 @@ class Simulation:
             obs |= {s.name: s.read(world) for s in sensors}
         return obs
 
+    def _down(self) -> np.ndarray:
+        """Which way is down, as the body feels it."""
+        g = self.model.opt.gravity
+        return self.data.xmat[self.trunk].reshape(3, 3).T @ (g / np.linalg.norm(g))
+
     def surroundings(self) -> Surroundings:
         """What your own sensors can measure. Training builds the same thing in `labenv.py`."""
         d = self.data
@@ -130,7 +137,7 @@ class Simulation:
             body_position=_row(d.xpos[self.trunk]),
             body_velocity=_row(d.sensor(PREFIX + "imu_lin_vel").data),
             body_rotation=_row(d.sensor(PREFIX + "imu_ang_vel").data),
-            gravity=_row(-d.xmat[self.trunk].reshape(3, 3)[2]),
+            gravity=_row(self._down()),
             joint_positions=_row(d.qpos[self._qpos] - self.robot.standing_pose),
             joint_speeds=_row(d.qvel[self._qvel]),
             feet_down=_row(self.ground_contact().feet),
@@ -156,6 +163,24 @@ class Simulation:
     def heal(self) -> None:
         for name, healthy in self._gains.items():
             getattr(self.model, name)[:] = healthy
+        self.set_load(0)
+        self.set_slope(0)
+
+    def set_load(self, kilograms: float) -> None:
+        """Put extra weight on the middle of the body."""
+        if kilograms != self.load:
+            self.load = kilograms
+            self.model.body_mass[self.trunk] = self._own_mass + kilograms
+            mujoco.mj_setConst(self.model, mujoco.MjData(self.model))
+
+    def set_slope(self, degrees: float) -> None:
+        """Make the whole floor a hill, uphill straight ahead of the start. Below 0 is downhill.
+
+        Tilting gravity instead of the floor is exactly the same for a flat floor without end.
+        """
+        self.slope = degrees
+        angle, g = math.radians(degrees), float(np.linalg.norm(self.model.opt.gravity))
+        self.model.opt.gravity[:] = -g * math.sin(angle), 0, -g * math.cos(angle)
 
     def shove(self, sideways: float, forward: float = 0.0) -> None:
         """Knock the body with a sudden change of speed, in m/s, as the machine sees directions."""

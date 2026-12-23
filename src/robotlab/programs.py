@@ -118,6 +118,42 @@ class Sensor:
         return value
 
 
+@dataclass
+class Moment(Surroundings):
+    """What a reward can look at: all a sensor can, what was asked, and what the brain just did."""
+
+    command: Tensor
+    action: Tensor
+
+
+class Reward:
+    """Points of your own, given in training only."""
+
+    def __init__(self, name: str, text: str):
+        self.name = name
+        self._source = Source(text, f"reward '{name}'")
+        self.weight = self._source.names.get("WEIGHT")
+        if not callable(self._source.names.get("reward")):
+            raise ProgramError(f"The reward '{name}' needs a function: def reward(world):")
+        if type(self.weight) not in (int, float) or not math.isfinite(self.weight):
+            raise ProgramError(f"The reward '{name}' needs a line like WEIGHT = 1.0.")
+
+    def __deepcopy__(self, _: Any) -> "Reward":
+        return self  # the training library copies its settings, but code can't be copied
+
+    def give(self, moment: Moment) -> Tensor:
+        points = self._source.call("reward", moment)
+        robots = moment.gravity.shape[0]
+        if not isinstance(points, Tensor) or tuple(points.shape) != (robots,):
+            got = tuple(points.shape) if isinstance(points, Tensor) else type(points).__name__
+            raise ProgramError(
+                f"The reward '{self.name}' must return one number for each robot, shaped ({robots},). It returned {got}."
+            )
+        if not torch.isfinite(points).all():
+            raise ProgramError(f"The reward '{self.name}' gave a number that isn't finite.")
+        return points.to(torch.float32)
+
+
 class CodeBrain:
     """A brain written in Python, by you or by the block compiler."""
 
@@ -261,3 +297,21 @@ def check_sensor(sensor: Sensor, joints: int, feet: int) -> None:
     alone = sensor.read(Surroundings(**{k: getattr(everyone, k)[2:3] for k in SURROUNDINGS}))
     if "rand" not in sensor.text and not torch.allclose(alone[0], together[2], atol=1e-4):
         raise ProgramError(f"The sensor '{sensor.name}' mixes robots up.")
+
+
+def check_reward(reward: Reward, joints: int, feet: int, motors: int) -> None:
+    """Try a reward on made-up moments. Robots must not affect each other's points."""
+    world = example_surroundings(4, joints, feet)
+    n = world.gravity.shape[0]
+    made = torch.Generator().manual_seed(1)
+    values = {f: getattr(world, f) for f in SURROUNDINGS}
+    values |= {
+        "command": torch.randn(n, 3, generator=made),
+        "action": torch.randn(n, motors, generator=made),
+    }
+    points = reward.give(Moment(**values))
+    alone = reward.give(Moment(**{k: v[:1] for k, v in values.items()}))
+    if not torch.allclose(points[:1], alone, atol=1e-4):
+        raise ProgramError(
+            f"The reward '{reward.name}' mixes robots up: one robot's points depend on the others."
+        )

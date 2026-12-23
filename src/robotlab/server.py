@@ -36,8 +36,9 @@ from .library import rest_brain
 from .play import REST, PlaySession, brain_choice
 from .programs import ProgramError
 from .robots import MachineError, load_robot, robot_names
-from .runs import GOALS, ConfigError, TrainConfig, write_json
+from .runs import GOALS, ConfigError, TrainConfig, filled_in, write_json
 from .simulation import Simulation
+from .study import all_studies
 from .view import mesh_bytes, scene_description
 from .workbench import try_out
 from .worlds import KINDS, PRESETS, World, WorldError
@@ -91,6 +92,7 @@ class NewRun(BaseModel):
     correction: float = 0.5
     sensors: list[str] = []
     rhythm: float = 0.0
+    memory: int = 0
     real_senses: bool = False
     world: dict = {}
     injury: str = ""
@@ -151,6 +153,7 @@ def create_app(
     session, jobs, desk = PlaySession(robot), TrainingJobs(runs_dir), TortureDesk(runs_dir)
     shapes = {"version": 0, "sim": None, "scene": None}  # the scene on show, never stepped
     shapes_lock = threading.Lock()
+    parameters: dict[str, dict] = {}  # by machine. Slow to work out, and always the same
 
     def scene_now() -> dict:
         """Describe what is on show. Rebuilt only when the machine, world or number of rivals changes."""
@@ -522,7 +525,15 @@ def create_app(
                 raise HTTPException(422, problem["message"])
         if new.start_from:  # the network can only go on with the same senses it already has
             earlier = run_action(jobs.config, new.start_from)
-            for name in ("robot", "rhythm", "sensors", "instinct", "correction", "real_senses"):
+            for name in (
+                "robot",
+                "rhythm",
+                "memory",
+                "sensors",
+                "instinct",
+                "correction",
+                "real_senses",
+            ):
                 values[name] = getattr(earlier, name)
         try:
             return {"id": jobs.start(TrainConfig(**values))}
@@ -530,6 +541,72 @@ def create_app(
             raise HTTPException(422, str(e)) from None
         except RuntimeError as e:
             raise HTTPException(409, str(e)) from None
+
+    # Lab Mode
+
+    @app.get("/api/lab/parameters")
+    def get_parameters():
+        """Every number that can be changed for this machine, and what the settings mean."""
+        robot = session.stage["robot"]
+        if robot not in parameters:
+            found, problem = try_out("parameters", {"robot": robot}, seconds=90)
+            if problem:
+                raise HTTPException(422, problem["message"])
+            parameters[robot] = found
+        return {
+            "defaults": dataclasses.asdict(TrainConfig(robot=robot)),
+            "expert": parameters[robot],
+        }
+
+    @app.post("/api/lab/runs", status_code=201)
+    def start_lab_run(values: dict):
+        """Start a run with every setting open. Sensors, rewards, worlds and instincts may be given by name."""
+        try:
+            if unknown := values.keys() - {f.name for f in dataclasses.fields(TrainConfig)}:
+                raise ConfigError(f"Unknown setting: {', '.join(sorted(unknown))}.")
+            values = dict(values)
+            if isinstance(name := values.get("instinct"), str):
+                design = read_design(_design_file(name)) if name else {}
+                values["instinct"], problem = try_out("instinct", design) if name else ({}, None)
+                if problem:
+                    raise ConfigError(problem["message"])
+            return {"id": jobs.start(TrainConfig(**filled_in(values, designs.BRAINS)))}
+        except (ConfigError, WorldError) as e:
+            raise HTTPException(422, str(e)) from None
+        except TypeError as e:
+            raise HTTPException(422, f"These settings can't be used: {e}") from None
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from None
+
+    @app.get("/api/lab/runs/{run}")
+    def get_lab_run(run: str):
+        return run_action(jobs.everything, run)
+
+    @app.get("/api/lab/runs/{run}/training.csv")
+    def get_csv(run: str):
+        text = run_action(jobs.table, run)
+        headers = {"Content-Disposition": f'attachment; filename="{run}.csv"'}
+        return Response(text, media_type="text/csv", headers=headers)
+
+    @app.get("/api/lab/studies")
+    def get_studies():
+        return all_studies(jobs.folder / "studies")
+
+    @app.get("/api/lab/rewards")
+    def get_rewards():
+        return designs.reward_names()
+
+    @app.get("/api/lab/rewards/{name}")
+    def get_reward(name: str):
+        return {"name": name, "text": designs.reward_text(name)}
+
+    @app.put("/api/lab/rewards/{name}")
+    def put_reward(name: str, reward: dict):
+        value = {"name": designs.checked_name(name), "text": str(reward.get("text", ""))}
+        _, problem = try_out("reward", value | {"robot": session.stage["robot"]})
+        designs.REWARDS.mkdir(exist_ok=True)
+        (designs.REWARDS / f"{name}.py").write_text(value["text"], encoding="utf8")
+        return {"problem": problem}
 
     def run_action(action, run: str):
         try:
@@ -562,6 +639,10 @@ def create_app(
             session.shove(*message["shove"])
         elif "grip" in message:
             session.grip(message["grip"])
+        elif "load" in message:
+            session.load(message["load"])
+        elif "slope" in message:
+            session.slope(message["slope"])
         elif "limb" in message:
             session.limb(*message["limb"])
         elif "height" in message:

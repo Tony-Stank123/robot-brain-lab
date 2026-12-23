@@ -1,6 +1,8 @@
 """What a machine practises in training. The dog uses mjlab's own task, others are built here."""
 
+import dataclasses
 import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -21,10 +23,10 @@ from mjlab.managers.termination_manager import TerminationTermCfg
 from mjlab.sensor import ContactMatch, ContactSensorCfg, ObjRef, RayCastSensorCfg
 from mjlab.utils.noise import UniformNoiseCfg
 
-from .programs import BEAMS
+from .programs import BEAMS, SURROUNDINGS, Moment, Reward
 from .robots import load_robot
 from .robots.base import PREFIX, Robot
-from .runs import STEPS_PER_ROUND, TrainConfig
+from .runs import STEPS_PER_ROUND, ConfigError, TrainConfig
 from .simulation import BEAM_RANGE, FLYING_HEIGHTS
 from .worlds import World, add_object
 
@@ -78,11 +80,98 @@ def task_config(config: TrainConfig):
         env.scene.sensors = (*env.scene.sensors, _range_finder(robot))
     if config.world:
         _add_world(env, World.from_dict(config.world))
+    for name, text in config.rewards.items():
+        own = Reward(name, text)
+        env.rewards[f"own_{re.sub(r'[^A-Za-z0-9]+', '_', name)}"] = RewardTermCfg(
+            func=own_reward, weight=float(own.weight), params={"own": own, "robot": robot}
+        )
     if config.injury:
         env.events["injury"] = EventTermCfg(
             func=injure, mode="reset", params={"robot": robot, "limb": config.injury}
         )
+    set_expert(env, ppo, config.expert)
     return env, ppo
+
+
+def own_reward(env, own: Reward, robot: Robot) -> torch.Tensor:
+    from .labenv import read_surroundings
+
+    around = read_surroundings(env, robot)
+    values = {f: getattr(around, f) for f in SURROUNDINGS}
+    values["command"] = env.command_manager.get_command("twist")[:, :3]
+    return own.give(Moment(**values, action=env.action_manager.action))
+
+
+# What the Lab may change. Physics is left out on purpose: training must match what you watch and test.
+EXPERT = (
+    "task.rewards.",
+    "task.events.",
+    "task.commands.",
+    "task.terminations.",
+    "task.episode_length_s",
+    "ppo.algorithm.",
+    "ppo.actor.hidden_dims",
+    "ppo.actor.distribution_cfg.init_std",
+    "ppo.critic.hidden_dims",
+)
+
+
+def _children(x: Any) -> list[tuple[Any, Any]]:
+    if isinstance(x, dict):
+        return list(x.items())
+    if dataclasses.is_dataclass(x) and not isinstance(x, (type, Robot)):
+        return [(f.name, getattr(x, f.name)) for f in dataclasses.fields(x)]
+    return []
+
+
+def _is_setting(x: Any) -> bool:
+    if isinstance(x, (list, tuple)):
+        return len(x) > 0 and all(isinstance(v, (bool, int, float)) for v in x)
+    return isinstance(x, (bool, int, float))
+
+
+def _settings(env, ppo) -> dict[str, tuple[Any, Any, Any]]:
+    """Path -> (what holds it, its name in there, its value). Names can contain dots themselves."""
+    found: dict[str, tuple[Any, Any, Any]] = {}
+
+    def walk(holder: Any, path: str) -> None:
+        for name, value in _children(holder):
+            here = f"{path}.{name}"
+            if not _is_setting(value):
+                walk(value, here)
+            elif here.startswith(EXPERT):
+                found[here] = holder, name, value
+
+    walk(env, "task")
+    walk(ppo, "ppo")
+    return found
+
+
+def expert_settings(robot: str) -> dict[str, Any]:
+    """Every number the Lab may change for a machine, with its standard value."""
+    found = _settings(*task_config(TrainConfig(robot=robot)))
+    return {k: list(v) if isinstance(v, tuple) else v for k, (_, _, v) in found.items()}
+
+
+def set_expert(env, ppo, wanted: dict[str, Any]) -> None:
+    known = _settings(env, ppo) if wanted else {}
+    for path, value in wanted.items():
+        if path not in known:
+            raise ConfigError(
+                f"There is no setting called '{path}'. `robotlab parameters` lists them all."
+            )
+        holder, name, old = known[path]
+        many = isinstance(old, (list, tuple))
+        fits = _is_setting(value) and isinstance(value, (list, tuple)) == many
+        if fits and many:
+            fits = path.endswith("hidden_dims") or len(value) == len(old)
+        if not fits or isinstance(value, bool) != isinstance(old, bool):
+            raise ConfigError(f"'{path}' should look like {old!r}, not {value!r}.")
+        value = type(old)(value) if many else float(value) if isinstance(old, float) else value
+        if isinstance(holder, dict):
+            holder[name] = value
+        else:
+            setattr(holder, name, value)
 
 
 def _general_task(robot: Robot):

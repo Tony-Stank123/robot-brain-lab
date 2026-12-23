@@ -11,8 +11,8 @@ from .programs import CodeBrain, ProgramError, Sensor, check_brain
 from .robots import load_robot
 from .runs import write_json
 
-BRAINS, SENSORS = Path("brains"), Path("sensors")
-EXAMPLE_SENSORS = Path(__file__).parent / "examples" / "sensors"
+BRAINS, SENSORS, REWARDS = Path("brains"), Path("sensors"), Path("rewards")
+EXAMPLES = Path(__file__).parent / "examples"
 SAFE_NAME = re.compile(r"[A-Za-z0-9][\w \-]{0,39}")
 FORMAT = "robotlab/design"
 
@@ -23,13 +23,34 @@ def checked_name(name: str) -> str:
     return name
 
 
-def sensor_text(name: str) -> str:
-    """Yours in `sensors/` come first, then the examples."""
-    for folder in (SENSORS, EXAMPLE_SENSORS):
+def _text(yours: Path, kind: str, name: str) -> str:
+    """Yours come first, then the examples."""
+    for folder in (yours, EXAMPLES / f"{kind}s"):
         file = folder / f"{checked_name(name)}.py"
         if file.exists():
             return file.read_text(encoding="utf8")
-    raise ProgramError(f"There is no sensor called '{name}'.")
+    raise ProgramError(f"There is no {kind} called '{name}'.")
+
+
+def _names(yours: Path, kind: str) -> list[str]:
+    found = {f.stem for folder in (yours, EXAMPLES / f"{kind}s") for f in folder.glob("*.py")}
+    return sorted(n for n in found if SAFE_NAME.fullmatch(n))
+
+
+def sensor_text(name: str) -> str:
+    return _text(SENSORS, "sensor", name)
+
+
+def sensor_names() -> list[str]:
+    return _names(SENSORS, "sensor")
+
+
+def reward_text(name: str) -> str:
+    return _text(REWARDS, "reward", name)
+
+
+def reward_names() -> list[str]:
+    return _names(REWARDS, "reward")
 
 
 def labels(text: str) -> tuple[str, ...]:
@@ -41,11 +62,6 @@ def labels(text: str) -> tuple[str, ...]:
     except (SyntaxError, ValueError, TypeError):
         pass
     raise ProgramError('A sensor needs a line like NAMES = ["left", "right"].')
-
-
-def sensor_names() -> list[str]:
-    found = {f.stem for folder in (SENSORS, EXAMPLE_SENSORS) for f in folder.glob("*.py")}
-    return sorted(n for n in found if SAFE_NAME.fullmatch(n))
 
 
 def checked_design(design: Any) -> dict[str, Any]:

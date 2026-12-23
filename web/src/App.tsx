@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ask, type Machine, type Setup } from "./api";
 import { Live, type Message, type Status } from "./live";
 import { Build } from "./Build";
+import { Lab } from "./Lab";
+import { Missions } from "./Missions";
 import { TestScreen } from "./Test";
 import { Train } from "./Train";
 import { Choice, Pick } from "./ui";
@@ -9,7 +11,7 @@ import { Viewer, type Scene } from "./viewer";
 import { WorldScreen } from "./World";
 
 const STARTING: Status = { state: "starting", message: "Starting the simulation", paused: false, time: 0 };
-const SCREENS = { watch: "Watch", build: "Build", world: "World", train: "Train", test: "Test" };
+const SCREENS = { watch: "Watch", build: "Build", world: "World", train: "Train", test: "Test", lab: "Lab" };
 type Screen = keyof typeof SCREENS;
 
 /** The address says which screen is open: #watch, #train, #train/<run> and so on. */
@@ -33,7 +35,11 @@ export function App() {
   const [setup, setSetup] = useState<Setup | null>(null);
   const [machines, setMachines] = useState<Machine[]>([]);
   const { screen, item } = usePlace();
-  const send = useCallback((message: Message) => live.current?.send(message), []);
+  const [shoved, setShoved] = useState(false);
+  const send = useCallback((message: Message) => {
+    if ("shove" in message) setShoved(true);
+    live.current?.send(message);
+  }, []);
   const watch = useCallback((brain: string) => send({ brain }), [send]);
 
   useEffect(() => {
@@ -68,7 +74,7 @@ export function App() {
   const brain = status.brain;
   const machine = machines.find((m) => m.id === status.robot);
   return (
-    <div className={{ watch: "app", build: "app training building" }[screen as string] ?? "app training"}>
+    <div className={{ watch: "app", build: "app training building", lab: "app training building" }[screen as string] ?? "app training"}>
       <header>
         <h1>Robot Brain Lab</h1>
         <nav>
@@ -78,7 +84,12 @@ export function App() {
             </a>
           ))}
         </nav>
-        {machine && screen !== "build" && <About machine={machine} />}
+        {machine && screen !== "build" && screen !== "lab" && (
+          <div className="help">
+            <About machine={machine} />
+            <Missions status={status} shoved={shoved} />
+          </div>
+        )}
       </header>
       <div className="view" ref={host} role="img" aria-label="Live 3D view of the robot" />
       <main className={status.paused ? "panel paused" : "panel"}>
@@ -146,6 +157,14 @@ export function App() {
           running={brain?.id ?? null}
           watch={watch}
           hybrid={(design) => (location.hash = `train/on:${encodeURIComponent(design)}`)}
+        />
+      )}
+      {screen === "lab" && machine && (
+        <Lab
+          machine={machine}
+          item={item}
+          open={(what) => (location.hash = `lab/${encodeURIComponent(what)}`)}
+          openRun={(run) => (location.hash = `train/${encodeURIComponent(run)}`)}
         />
       )}
       {screen === "world" && <WorldScreen />}

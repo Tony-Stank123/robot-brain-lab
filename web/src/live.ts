@@ -17,6 +17,8 @@ export interface Status {
   problem?: string | null;
   weak?: Record<string, number>; // strength of each damaged limb, 0 to 1
   grip?: number;
+  load?: number; // extra kilograms
+  slope?: number; // degrees, uphill
   target_height?: number;
   rival?: Status | null; // the second machine in the Arena
   scene?: number;
@@ -36,6 +38,8 @@ export type Message =
   | { rival: string | null }
   | { shove: [sideways: number, forward: number] }
   | { grip: number }
+  | { load: number }
+  | { slope: number }
   | { limb: [name: string, strength: number] }
   | { height: number };
 

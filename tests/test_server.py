@@ -17,6 +17,7 @@ def app(tmp_path_factory):
     server.WORLDS = tmp_path_factory.mktemp("worlds")
     designs.BRAINS = tmp_path_factory.mktemp("brains")
     designs.SENSORS = tmp_path_factory.mktemp("sensors")
+    designs.REWARDS = tmp_path_factory.mktemp("rewards")
     web = tmp_path_factory.mktemp("web")
     (web / "index.html").write_text("<title>Robot Brain Lab</title>")
     return create_app(port=8000, web_dir=web, runs_dir=tmp_path_factory.mktemp("runs"))
@@ -320,3 +321,27 @@ def test_a_pack_for_a_real_robot_can_be_downloaded(client):
         n.split("/")[1] for n in names
     }
     assert client.get("/api/deploy/stand").status_code == 404
+
+
+def test_the_lab_starts_runs_with_everything_open(client, monkeypatch):
+    from robotlab import jobs
+
+    asked = []
+    monkeypatch.setattr(
+        jobs.TrainingJobs, "start", lambda self, config: asked.append(config) or "x"
+    )
+    what = {"rewards": ["stay level"], "world": "ice", "expert": {"ppo.algorithm.gamma": 0.98}}
+    assert client.post("/api/lab/runs", json=what).status_code == 201
+    assert "def reward" in asked[0].rewards["stay level"] and asked[0].world["objects"]
+    for wrong in ({"colour": 1}, {"steps": "many"}, {"rewards": ["nothing"]}, {"world": "nowhere"}):
+        assert client.post("/api/lab/runs", json=wrong).status_code == 422, wrong
+
+
+def test_rewards_are_tried_out_when_saved(client):
+    text = "WEIGHT = 1.0\ndef reward(world):\n    return world.gravity.mean().expand(len(world.gravity))"
+    problem = client.put("/api/lab/rewards/mixed", json={"text": text}).json()["problem"]
+    assert "mixes robots up" in problem["message"]
+    assert "mixed" in client.get("/api/lab/rewards").json()
+    good = client.get("/api/lab/rewards/stay level").json()
+    assert client.put("/api/lab/rewards/mine", json=good).json() == {"problem": None}
+    assert client.get("/api/lab/studies").json() == []

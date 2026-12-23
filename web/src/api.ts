@@ -42,6 +42,7 @@ export interface RunSummary {
   instinct: string;
   sensors: string[];
   rhythm: number;
+  memory: number;
   real_senses: boolean;
   obstacles: number;
   injury: string;

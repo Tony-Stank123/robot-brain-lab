@@ -104,3 +104,39 @@ def test_start_can_be_varied():
     assert s.data.qpos[2] == pytest.approx(0.298)
     assert s.data.qvel[0] == pytest.approx(0.1)
     np.testing.assert_allclose(s.data.xmat[s.trunk].reshape(3, 3)[:, 0], [0, 1, 0], atol=1e-9)
+
+
+def test_a_hill_and_a_load_are_felt_and_can_be_taken_away():
+    import math
+
+    import numpy as np
+
+    from robotlab.library import rest_brain
+
+    sim = Simulation("unitree_go1", rest_brain("unitree_go1"))
+    before, mass = sim.observe()["gravity"].clone(), sim.model.body_subtreemass[0]
+    sim.set_slope(10)
+    felt = sim.observe()["gravity"][0]
+    # A body that stands along a hill feels "down" pointing backwards when it faces uphill
+    assert float(felt[0]) == pytest.approx(-math.sin(math.radians(10)), abs=1e-3)
+    sim.set_load(5)
+    assert sim.model.body_subtreemass[0] == pytest.approx(mass + 5)
+    sim.heal()
+    np.testing.assert_allclose(sim.observe()["gravity"], before, atol=1e-6)
+    assert sim.model.body_subtreemass[0] == pytest.approx(mass)
+    assert sim.model.opt.gravity.tolist() == [0, 0, -9.81]
+
+
+def test_a_load_presses_harder_on_the_ground():
+    from robotlab.library import rest_brain
+
+    sim = Simulation("rover", rest_brain("rover"))
+
+    def weight():
+        for _ in range(100):
+            sim.step()
+        return sum(abs(sim.data.efc_force[c.efc_address]) for c in sim.data.contact)
+
+    light = weight()
+    sim.set_load(2)
+    assert weight() > light * 1.1

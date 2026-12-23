@@ -117,7 +117,7 @@ class _Fixed:
 
 def test_a_hybrid_plays_exactly_as_it_trained():
     """Feed the training environment's own senses to a brain with the same extras, step by step."""
-    config = TrainConfig(robots=4, instinct=instinct("unitree_go1"), rhythm=2.0)
+    config = TrainConfig(robots=4, instinct=instinct("unitree_go1"), rhythm=2.0, memory=2)
     env = make_env(config)
     play = Extras(12, config.extras)
     obs = env.get_observations()
@@ -128,6 +128,7 @@ def test_a_hybrid_plays_exactly_as_it_trained():
         senses = dict(zip(env.senses, parts, strict=True))
         felt = play.feel({k: senses[k] for k in env.base_senses})
         torch.testing.assert_close(felt["rhythm"], senses["rhythm"])
+        torch.testing.assert_close(felt["memory"], senses["memory"])
         torch.testing.assert_close(felt["instinct"], senses["instinct"])
         correction = torch.randn(4, 12, generator=made)
         obs, _, dones, _ = env.step(correction)
@@ -143,7 +144,13 @@ def test_a_hybrid_plays_exactly_as_it_trained():
     [
         {"robot": "drone"},
         {"robot": "rover", "world": WORLD.to_dict(), "sensors": {"radar": sensor_text("radar")}},
-        {"instinct": instinct("unitree_go1"), "rhythm": 2.0, "real_senses": True, "injury": "any"},
+        {
+            "instinct": instinct("unitree_go1"),
+            "rhythm": 2.0,
+            "real_senses": True,
+            "injury": "any",
+            "memory": 3,
+        },
     ],
     ids=["drone", "rover-obstacles-radar", "dog-hybrid-injured"],
 )
@@ -203,3 +210,41 @@ def test_wrong_settings_are_explained():
         TrainConfig(injury="tail")
     with pytest.raises(ConfigError, match="rhythm"):
         TrainConfig(rhythm=99)
+
+
+def test_experts_can_change_numbers_but_not_the_physics():
+    from robotlab.tasks import expert_settings, task_config
+
+    known = expert_settings("unitree_go1")
+    assert known["ppo.algorithm.gamma"] == 0.99 and not any("task.sim" in k for k in known)
+    changes = {
+        "ppo.algorithm.gamma": 0.9,
+        "ppo.actor.hidden_dims": [64, 64],
+        "task.rewards.foot_slip.weight": -1,
+        "task.rewards.pose.params.std_walking..*(FR|FL|RR|RL)_calf_joint.*": 0.7,
+    }
+    env, ppo = task_config(TrainConfig(expert=changes))
+    assert ppo.algorithm.gamma == 0.9 and tuple(ppo.actor.hidden_dims) == (64, 64)
+    assert env.rewards["foot_slip"].weight == -1.0
+    assert 0.7 in env.rewards["pose"].params["std_walking"].values()
+    for wrong in ({"task.sim.mujoco.timestep": 0.1}, {"ppo.algorithm.gamma": "high"}):
+        with pytest.raises(ConfigError):
+            task_config(TrainConfig(expert=wrong))
+
+
+def test_your_own_rewards_give_points():
+    """Each reward's points are what its own code says about the same moment."""
+    from robotlab.designs import reward_names, reward_text
+    from robotlab.labenv import read_surroundings
+
+    rewards = {n: reward_text(n) for n in reward_names()}
+    near = World((Object("wall", 0.5, 0.0, turn=90),))
+    env = make_env(TrainConfig(robot="rover", robots=2, rewards=rewards, world=near.to_dict()))
+    env.step(torch.zeros(2, 4))
+    manager = env.unwrapped.reward_manager
+    points = dict(zip(manager.active_terms, manager._step_reward.T, strict=True))
+    world = read_surroundings(env.unwrapped, load_robot("rover"))
+    level = 0.5 * torch.exp(-world.gravity[:, :2].square().sum(1) / 0.05)
+    torch.testing.assert_close(points["own_stay_level"], level, atol=0.02, rtol=0)
+    assert (points["own_keep_away"] < 0).any()  # it stands right behind a wall
+    env.close()

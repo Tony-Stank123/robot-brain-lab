@@ -1,7 +1,9 @@
 """Training settings, and the folder each run writes so that it can be checked and repeated."""
 
+import csv
 import dataclasses
 import importlib.metadata
+import io
 import json
 import math
 import os
@@ -96,12 +98,15 @@ class TrainConfig:
     goals: dict[str, float] = field(default_factory=dict)
     # Extra senses. Sensors and instincts are saved as full text, so a run can always be repeated.
     rhythm: float = 0.0  # a clock ticking this many times a second. 0 means none
+    memory: int = 0  # how many past moments the brain can still feel
     sensors: dict[str, str] = field(default_factory=dict)  # name: Python text
     instinct: dict[str, Any] = field(default_factory=dict)  # makes a hybrid: name, code, sensors
     correction: float = 0.5  # how strongly a hybrid's network can change its instinct
     real_senses: bool = False  # leave out body_velocity, which a real robot can't feel
     world: dict[str, Any] = field(default_factory=dict)  # obstacles, as in worlds.py
     injury: str = ""  # a limb that is limp, or "any"
+    rewards: dict[str, str] = field(default_factory=dict)  # points of your own, name: Python text
+    expert: dict[str, Any] = field(default_factory=dict)  # any number in the task or the learning
     start_from: str = ""  # a finished run whose brain is trained further
 
     def __post_init__(self):
@@ -133,6 +138,8 @@ class TrainConfig:
             raise ConfigError(f"'injury' must be one of: {', '.join(robot.limbs)}, any.")
         if not 0 <= self.rhythm <= 10:
             raise ConfigError("'rhythm' must be from 0 to 10 times a second.")
+        if not 0 <= self.memory <= 10:
+            raise ConfigError("'memory' must be from 0 to 10 moments.")
         if not 0 < self.correction <= 2:
             raise ConfigError("'correction' must be more than 0, and 2 at most.")
         World.from_dict(self.world)  # raises a WorldError in plain words
@@ -147,6 +154,11 @@ class TrainConfig:
         found: dict[str, Any] = {}
         if self.rhythm:
             found["rhythm"] = self.rhythm
+        if self.memory:
+            senses = dict(load_robot(self.robot).senses)
+            if self.real_senses:
+                del senses["body_velocity"]
+            found["memory"] = {"moments": self.memory, "senses": senses}
         if self.sensors:
             found["sensors"] = self.sensors
         if self.instinct:
@@ -155,7 +167,11 @@ class TrainConfig:
 
     @property
     def needs_beams(self) -> bool:
-        texts = [*self.sensors.values(), *self.instinct.get("sensors", {}).values()]
+        texts = [
+            *self.sensors.values(),
+            *self.rewards.values(),
+            *self.instinct.get("sensors", {}).values(),
+        ]
         return any("distances" in t for t in texts)
 
     @classmethod
@@ -169,7 +185,7 @@ class TrainConfig:
             raise ConfigError(
                 f"Unknown setting {', '.join(sorted(unknown))}. Known settings: {', '.join(sorted(known))}."
             )
-        return cls(**_filled_in(values, Path(path).parent))
+        return cls(**filled_in(values, Path(path).parent))
 
 
 _KINDS = {
@@ -181,12 +197,14 @@ _KINDS = {
 }
 
 
-def _filled_in(values: dict[str, Any], folder: Path) -> dict[str, Any]:
+def filled_in(values: dict[str, Any], folder: Path) -> dict[str, Any]:
     """Settings files name sensors, worlds and instincts. Runs keep what is in them."""
     from . import designs
 
     if isinstance(names := values.get("sensors"), list):
         values["sensors"] = {n: designs.sensor_text(n) for n in names}
+    if isinstance(names := values.get("rewards"), list):
+        values["rewards"] = {n: designs.reward_text(n) for n in names}
     if isinstance(name := values.get("instinct"), str) and name:
         file = next((f for f in (folder / name, Path(name)) if f.exists()), None)
         if file is None:
@@ -239,6 +257,17 @@ def read_rows(path: Path) -> list[dict[str, Any]]:
             except ValueError:
                 break
     return rows
+
+
+def as_csv(rows: list[dict[str, Any]]) -> str:
+    """A table that opens anywhere. Columns appear in the order they were first logged."""
+    text = io.StringIO(newline="")
+    writer = csv.DictWriter(
+        text, list(dict.fromkeys(k for r in rows for k in r)), lineterminator="\n"
+    )
+    writer.writeheader()
+    writer.writerows(rows)
+    return text.getvalue()
 
 
 class TrainingLock:

@@ -34,6 +34,17 @@ const GRIPS = [
   ["Ice", 0.1],
   ["Oil", 0.04],
 ] as const;
+const SLOPES = [
+  ["Down", -10],
+  ["Flat", 0],
+  ["Up", 10],
+  ["Steep", 18],
+] as const;
+const MOTORS = [
+  ["Normal", 1],
+  ["Tired", 0.6],
+  ["Weak", 0.35],
+] as const;
 const STRENGTHS = [
   ["Gentle", 0.8],
   ["Hard", 1.5],
@@ -48,6 +59,9 @@ export function TestScreen({ machine, status, send }: Props) {
   const choices = (brains.value ?? []).map((b) => [b.id, brainName(b)] as const);
   const mine = status.brain?.id ?? "stand";
   const rival = status.rival?.brain?.id ?? null;
+  const loads = machine.kind === "legs" ? [0, 3, 6, 10] : [0, 0.2, 0.5, 1];
+  const strengths = machine.limbs.map((l) => status.weak?.[l] ?? 1).filter((s) => s > 0);
+  const power = Math.min(1, ...strengths);
   const shown = [mine, ...(rival && rival !== mine ? [rival] : [])];
   const key = (id: string) => `${machine.id}:${id}`;
   const busy = shown.some((id) => torture.value?.running?.id === key(id) || torture.value?.waiting.includes(key(id)));
@@ -66,6 +80,31 @@ export function TestScreen({ machine, status, send }: Props) {
       {machine.kind !== "rotors" && (
         <Choice name="Floor" options={GRIPS} value={status.grip ?? 1} onChange={(grip) => send({ grip })} />
       )}
+      {machine.kind !== "rotors" && (
+        <>
+          <Choice name="Hill" options={SLOPES} value={status.slope ?? 0} onChange={(slope) => send({ slope })} />
+          {!!status.slope && (
+            <p className="soft">
+              The machine feels a {Math.abs(status.slope)} degree hill, uphill to the right on the map. The picture still
+              looks flat.
+            </p>
+          )}
+        </>
+      )}
+      <Choice
+        name="Extra weight"
+        options={loads.map((kg) => [kg ? `${kg} kg` : "None", kg] as const)}
+        value={status.load ?? 0}
+        onChange={(load) => send({ load })}
+      />
+      {!!machine.limbs.length && (
+        <Choice
+          name="Motors"
+          options={MOTORS}
+          value={power}
+          onChange={(s) => machine.limbs.forEach((limb) => send({ limb: [limb, s] }))}
+        />
+      )}
       {!!machine.limbs.length && (
         <>
           <h3>Break something</h3>
@@ -75,7 +114,7 @@ export function TestScreen({ machine, status, send }: Props) {
           </p>
           <div className="chips">
             {machine.limbs.map((limb) => {
-              const broken = status.weak?.[limb] !== undefined;
+              const broken = status.weak?.[limb] === 0;
               return (
                 <button key={limb} aria-pressed={broken} onClick={() => send({ limb: [limb, broken ? 1 : 0] })}>
                   {limb[0]!.toUpperCase() + limb.slice(1)}
