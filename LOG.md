@@ -179,3 +179,34 @@ Lab Mode, the real-robot export, the experiment, REPORT.md and the demo script.
   That is cheaper, and harder, because the brain isn't told which leg is limp. Each leg is still tested in turn.
 - **Known weakness:** I tuned the Trot instinct by hand-written search on the same kind of walking the test uses. That effort is a
   cost that learning only doesn't have. The searches are described above.
+
+## 2026-12-23, morning: Phases 5 and 6 finished
+
+**Built.** The Build screen for blocks, code and sensors, with undo. Hybrids, memory, sensors, injuries and obstacles in the Train
+screen. Lab, which compares runs, opens every setting, and holds rewards and studies. Missions for newcomers, and plain advice when
+a run isn't going well. Hills, extra weight and weak motors in Test. A pack for real robots. A Python API and [docs/LAB.md](docs/LAB.md),
+whose examples are checked by tests.
+
+**Real robots.** Before you get a pack, its controller drives the simulated machine through the same interface you'd fill in for a
+real one. For the dog's start-up it had to be held up, because it tips over while limp. Nothing was tried on hardware.
+
+**The pre-trained dog on hills and with weight** (one run of 5 seconds each, asked for 0.5 m/s):
+
+| | Speed (m/s) |
+|---|---|
+| Flat, no load | 0.49 |
+| 3, 6 and 10 kg on its back | 0.41, 0.28, 0.14 |
+| 5, 10 and 18 degrees uphill | 0.34, 0.12, -0.04 |
+| 10 degrees downhill | 0.76 |
+
+It only ever practised on flat ground without a load, and it doesn't fall. It just can't push hard enough.
+
+**Problems found by trying it, and fixed**
+
+- Repairing the machine after a hill left gravity at -0.0 instead of 0.0. That is harmless, but the check that a repaired machine is
+  *exactly* the original failed, so it was fixed.
+- "More ways to train" showed its contents while closed. One mission could never be finished. The Lab link ran off a phone's screen.
+- An unknown brain in a download link crashed the request instead of saying "not found".
+
+**Acceptance, first half.** A fresh copy with a new environment installed in 32 seconds, with all packages already downloaded. From
+launch to a walking dog took 32 seconds, while the experiment was using the graphics card.
