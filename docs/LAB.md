@@ -78,7 +78,7 @@ real_senses = false          # true leaves out body speed, which a real robot ca
 sensors = ["radar"]          # files in sensors/
 rewards = ["stay level"]     # files in rewards/
 instinct = "Trot.json"       # makes a hybrid
-correction = 0.5             # how far the network can move the instinct
+correction = 0.5             # how strongly the network's corrections count
 injury = "any"               # one limb is limp in each copy. Or name one, such as "front left"
 start_from = ""              # a finished run in the same folder to train further
 

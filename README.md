@@ -41,6 +41,7 @@ The app opens with a **pre-trained** dog that already walks. The **Missions** bo
 
 [docs/LAB.md](docs/LAB.md) covers settings, commands, the Python API, plugins and multi-seed studies.
 [REPORT.md](REPORT.md) is a study made with these tools: does a hand-written instinct help a dog learn to walk?
+It passed the walking test in about a third of the practice, but ended up less accurate and used more energy.
 
 ## Safety
 

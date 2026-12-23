@@ -269,6 +269,8 @@ curves should be compared early in training as well as at the end.
 
 ## 9. Phases
 
+All seven phases were built by 2026-12-23. Still open: the beginner test with three friends ([script](docs/FRIEND_TEST.md)).
+
 Each phase ends with something you can try, then waits for your OK.
 
 | Phase | You'll be able to | Done when |

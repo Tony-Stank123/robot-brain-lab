@@ -27,3 +27,5 @@ Ideas deliberately left out of version 1.
 - Show hills in the 3D view. For now the machine feels the hill but the floor looks flat
 - Practice on hills and with loads. The pre-trained dog slows from 0.49 to 0.12 m/s on a 10 degree hill
 - Compare CPU and GPU physics with obstacles, not only on flat ground
+- Test whether an instinct protects healthy walking during injury practice. In the study, 2 of 5 learning-only dogs lost it and no hybrid did
+- Repeat the study with other instincts, more seeds, and longer practice with limp legs

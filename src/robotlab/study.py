@@ -35,16 +35,19 @@ STUDIES = Path("runs") / "studies"
 # What is measured: name -> (words for a table, True if less is better)
 MEASURES = {
     "steps_to_walk": ("Practice before it first passed the walking test (steps)", True),
-    "success": ("Walking test passed (share of trials)", False),
+    "success": ("Kept the asked speed without falling (share of trials)", False),
     "speed_error": ("Speed error (m/s)", True),
     "falls": ("Falls (share of trials)", True),
     "work_per_metre": ("Motor work (joules per metre)", True),
     "recovery": ("Time to recover from a shove (s)", True),
     "shove_survival": ("Kept going after a shove (share)", False),
-    "limp_success": ("With a limp leg: walking test passed", False),
+    "limp_success": ("With a limp leg: kept the asked speed without falling", False),
     "limp_speed_error": ("With a limp leg: speed error (m/s)", True),
     "limp_falls": ("With a limp leg: falls", True),
-    "retrained_success": ("After practice with limp legs: walking test passed", False),
+    "retrained_success": (
+        "After practice with limp legs: kept the asked speed without falling",
+        False,
+    ),
     "retrained_speed_error": ("After practice with limp legs: speed error (m/s)", True),
     "retrained_falls": ("After practice with limp legs: falls", True),
 }

@@ -10,7 +10,7 @@ Before you start: open the app and wait until the dog walks. Press **Restart** o
 | 0:27 | **Repair everything**, then **Build**, then **Run it** | "Here I can make a brain myself, from blocks. It shuffles, but it's mine." |
 | 0:35 | Press **Show me the code** | "The blocks turn into real Python, and that is exactly what runs." |
 | 0:42 | **Train on top of it**, but don't start | "Or a neural network can learn corrections on top of my blocks. I call my part the instinct." |
-| 0:50 | **Lab**, then **Studies** | "Does the instinct help? I trained ten dogs to find out, and here are the results with error bars." |
+| 0:50 | **Lab**, then **Studies** | "Does the instinct help? I trained ten dogs to find out. It learned about three times faster, but the dogs without it ended up walking more efficiently." |
 | 0:57 | Switch the machine to **Quadcopter** | "And it isn't only dogs." |
 
 Say only what the results show. [REPORT.md](../REPORT.md) has the numbers and what they don't prove. If someone asks about real robots: the
