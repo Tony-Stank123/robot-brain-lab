@@ -446,7 +446,11 @@ function Studies() {
                       const c = r.methods[m];
                       return (
                         <td key={m}>
-                          {!c ? "n/a" : c.mean === undefined ? "never" : number(c.mean)}
+                          {!c || (c.mean === undefined && r.measure === "work_per_metre")
+                            ? "n/a"
+                            : c.mean === undefined
+                              ? "never"
+                              : number(c.mean)}
                           {c?.low != null && (
                             <small>
                               {number(c.low)} to {number(c.high!)}

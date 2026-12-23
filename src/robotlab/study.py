@@ -314,7 +314,8 @@ def table(done: dict[str, Any]) -> str:
             if c is None:
                 cells.append("n/a")
                 continue
-            text = "never" if "mean" not in c else _number(c["mean"])
+            missing = "n/a" if row["measure"] == "work_per_metre" else "never"
+            text = missing if "mean" not in c else _number(c["mean"])
             if c.get("low") is not None:
                 text += f" ({_number(c['low'])} to {_number(c['high'])})"
             if c["never"] and "mean" in c:

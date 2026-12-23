@@ -210,3 +210,24 @@ It only ever practised on flat ground without a load, and it doesn't fall. It ju
 
 **Acceptance, first half.** A fresh copy with a new environment installed in 32 seconds, with all packages already downloaded. From
 launch to a walking dog took 32 seconds, while the experiment was using the graphics card.
+
+## 2026-12-23, 09:00: Phase 7, the experiment
+
+**Run.** `configs/instinct-study.toml` from start to finish: 10 dogs for 20 million steps, then 5 million more each with limp legs. It took about
+an hour and a half and used a copy of the code made before the start, so work on the app couldn't change it. Results: [REPORT.md](REPORT.md).
+
+**Answer.** Hybrids passed the walking test after 3.8 million steps, learning alone after 10.5 million. Learning alone ended closer to the asked speed
+and used 40% less motor work. With a limp leg nobody could keep the asked speed, with or without extra practice.
+
+**Checked before writing.** Hybrid seed 13 seemed to walk at 3.0 million steps but was recorded at 8.9 million. That is right: the test also refuses
+walks in which the body or legs drag on the ground. The table's label for the looser count said "walking test passed", which was wrong. It now
+says "kept the asked speed without falling". No number changed.
+
+**Tests.** The training, task, physics and study tests all pass (30), run again after the last changes to the app.
+
+**Acceptance, second half.** In the fresh copy I followed only [docs/LAB.md](docs/LAB.md): wrote the "stay low" reward, ran the example study without
+a browser (2 methods, 5 seeds), and got the table and the SVG plot. It took 13 minutes, because I cut practice from 15 to 2 million steps. So
+no dog walks yet, and this tests the workflow, not the reward. It showed that the table said "never" for motor work when there was nothing to
+measure. It now says "n/a".
+
+**Still open.** The test with three friends needs real people. No exported brain has been tried on real hardware.
