@@ -71,7 +71,9 @@ def train(config: str, seed: int | None, steps: int | None, folder: str) -> int:
         return 1
     from .train import train as run_training
 
-    print(f"Training '{settings.name}': {settings.robots:,} dogs, {settings.steps:,} steps.")
+    print(
+        f"Training '{settings.name}': {settings.robots:,} copies of {settings.robot}, {settings.steps:,} steps."
+    )
     print("Getting ready takes about a minute. Press Ctrl+C to stop early.", flush=True)
     try:
         run = run_training(settings, Path(folder))

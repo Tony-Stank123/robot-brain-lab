@@ -1,9 +1,6 @@
 # Design: project format, Python API and plugins
 
-Status: approved. Phase 1 built the brain interface (section 1) and the live view (section 7).
-Phase 2 built the run record (section 4) and the `train` and `eval` commands.
-Phase 3 built training in the app, goals, pause and continue, and brain steering.
-The rest is still a target, not working code.
+Status: built. Sections 3, 5 and 6 were rewritten on 2026-12-23 to describe what exists instead of the first plan.
 
 Read [PLAN.md](../PLAN.md) first. It explains the terms used here.
 
@@ -100,66 +97,22 @@ block graph (JSON) -> typed graph -> checks -> tensor program -> used to play AN
 - **One way only.** Python does not convert back to blocks. The UI will say:
   "This makes a copy as code. Changes to the code won't change your blocks."
 
-## 3. Project format
+## 3. Files
 
-A project is a folder, exported as a `.robotlab` zip. Settings are YAML, because
-people will read and compare them.
+The plan was one project folder with a `project.yaml`. What was built is simpler: small files that both views share.
 
-```text
-my-dog/
-  project.yaml            # the main file, shown below
-  brains/
-    wobbly.blocks.json    # block graph and layout
-    instinct.py           # code brain
-  runs/
-    2027-01-05_hybrid_s0/ # see section 4; not included in exports by default
-```
+| What | File |
+|---|---|
+| A block or code brain | `brains/name.json`: machine, blocks or code, and the sensors it uses. Export makes the same file |
+| Settings of a run | TOML for people, saved in the run as `config.json` with every value filled in |
+| A sensor or reward | `sensors/name.py`, `rewards/name.py` |
+| A world | `worlds/name.json` |
+| A study | TOML, with results in `runs/studies/name/` |
 
-```yaml
-format: robotlab/project
-format_version: 1
-name: My first dog
-robot: {plugin: unitree_go1, version: 1}
-
-brains:
-  stay-up:
-    type: blocks
-    source: brains/wobbly.blocks.json
-  learner:
-    type: learning
-    senses: [body_velocity, body_rotation, gravity, joints, last_action, command, rhythm]
-    memory_steps: 1
-    network: {hidden: [128, 128, 64], activation: elu}
-  team:
-    type: hybrid
-    instinct: stay-up       # another brain in this project
-    scale: 0.5
-    network: {hidden: [128, 128, 64], activation: elu}
-
-goals:                      # "goals" in Explore, "reward terms" in Lab
-  follow_speed: 2.0
-  stay_level: 1.0
-  smooth_moves: -0.1
-
-training:
-  preset: laptop-6gb        # Open in Lab expands this to every value
-  overrides: {}
-world: {terrain: flat, randomisation: gentle}
-seeds: [0]
-```
-
-Rules:
-
-- **Both modes read and write this same file.** Explore shows fewer fields. It keeps
-  any field it does not show and says "Advanced settings are active".
-- **Open in Lab** shows the fully expanded settings, with defaults marked.
-- `format_version` only goes up. Older files are upgraded on open, after a backup. A
-  file from a newer version is refused with a clear message.
-- Unknown fields are an error, not silently ignored: a typo in a reward name would
-  otherwise ruin a run unnoticed.
-- Writes are atomic (write a temporary file, then rename), with undo history.
-- Importing a project containing Python shows a warning and does not run it until
-  the user agrees.
+- Unknown fields are an error, because a typo in a reward name would otherwise ruin a run unnoticed.
+- Files are written in one step (write a temporary file, then rename).
+- A run copies the text of its sensors, rewards and instinct, so changing a file later can't change an old run.
+- Importing a brain with Python in it shows a warning first.
 
 ## 4. Run record
 
@@ -185,76 +138,18 @@ stays as an export format.
 
 `robotlab rerun <run>` repeats it. GPU physics and training may add numbers in a
 different order each time, so **we promise the same setup, not identical results.**
-Phase 2 will measure how far apart two same-seed runs land.
 
 ## 5. Python API and command line
 
-The app only calls this API. It has no private route into the engine.
+See [LAB.md](LAB.md). `robotlab.api` holds the public functions, and the app and command line call the same ones.
 
-```python
-import robotlab as rl
-
-project = rl.Project.open("my-dog")
-run = project.train("learner", seeds=[0, 1, 2, 3, 4], steps=50_000_000)
-run.wait()
-
-report = rl.benchmark(run.best_checkpoint(), suite="walk-flat@1", trials=10)
-print(report.summary())
-
-rl.compare([run_a, run_b]).plot("curves.svg")
-run.export_onnx("dog.onnx")
-```
-
-```text
-robotlab doctor                         check GPU, driver, memory, versions
-robotlab serve                          start the app on 127.0.0.1
-robotlab train PROJECT BRAIN --seeds 0..4 --headless
-robotlab queue add|list|pause|resume    survives a crash or restart
-robotlab sweep PROJECT sweep.yaml
-robotlab eval CHECKPOINT --suite walk-flat@1
-robotlab compare RUN... --plot out.svg
-robotlab export RUN --format parquet|csv|onnx|video
-robotlab rerun RUN
-robotlab plugin new reward my_reward
-```
-
-Benchmark suites are named and versioned (`walk-flat@1`). Changing any setting
-creates `@2`, so old scores are never compared with a changed test.
-
-Errors are typed (`ConfigError`, `BrainValidationError`, `OutOfGpuMemory`) and
-carry a plain-English message plus the technical detail.
+Two parts of the plan were left out. There is no separate job queue: a study is a list of runs done one after another, and it
+continues after a crash. There is no Parquet export, because CSV was enough and needs no extra package.
 
 ## 6. Plugins
 
-A plugin is a Python class with a decorator, found in the project's `plugins/`
-folder or in an installed package. Each one has a name, a version, a parameter
-schema (used to build its sliders), a licence and a citation.
-
-```python
-@rl.reward(name="stay_level", version=1)
-class StayLevel:
-    """Reward the robot for keeping its body level."""
-    tolerance: float = rl.param(0.2, min=0.01, max=1.0, plain="How strict?")
-
-    def __call__(self, world: rl.World) -> Tensor:        # shape [N]
-        return torch.exp(-world.gravity[:, :2].square().sum(1) / self.tolerance)
-```
-
-| Plugin | Must provide | Version 1 example |
-|---|---|---|
-| Robot | model file, standing pose, motor order, limits, foot names, licence | Unitree Go1 |
-| Sensor | `read(world) -> [N, size]`, noise, label | Foot contact |
-| Reward | `__call__(world) -> [N]` | Stay level |
-| Terrain | terrain description, spawn area | Gentle slope |
-| Injury | `apply(world, env_ids, strength)` and `clear(world, env_ids)` | Limp leg |
-| Algorithm | `train(env, brain, callbacks)`, `save`, `load` | PPO |
-
-`rl.testing.check_plugin(MyPlugin)` runs the standard tests: shape, NaNs,
-independence between robots, reset, and for injuries, that `clear` restores the
-original values exactly.
-
-Plugins run as normal Python with full access to the computer. The same import
-warning applies as for code brains.
+See [LAB.md](LAB.md#plugins). Sensors, rewards, brains, worlds and machines are files. Injuries and learning algorithms aren't
+plugins yet.
 
 ## 7. Live connection
 

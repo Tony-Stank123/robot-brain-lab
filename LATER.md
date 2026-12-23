@@ -3,8 +3,7 @@
 Ideas deliberately left out of version 1.
 
 **From the brief**
-- More robots (the robot plugin is the route), including humanoids
-- User-uploaded robots
+- Humanoids, and arms that pick things up (they need a task of their own)
 - Accounts, cloud training, mobile app
 - Walking on rough ground, stairs and gaps
 
@@ -21,3 +20,10 @@ Ideas deliberately left out of version 1.
 **Found during Phase 3**
 - Rename and delete dogs from the app (for now, delete a run's folder in `runs`)
 - Several differently trained dogs on screen side by side while they learn
+
+**Found during Phases 5 to 7**
+- Injuries and learning algorithms as plugins
+- A queue for unrelated runs (a study already does its runs one after another)
+- Show hills in the 3D view. For now the machine feels the hill but the floor looks flat
+- Practice on hills and with loads. The pre-trained dog slows from 0.49 to 0.12 m/s on a 10 degree hill
+- Compare CPU and GPU physics with obstacles, not only on flat ground

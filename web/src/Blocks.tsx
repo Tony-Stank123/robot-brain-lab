@@ -94,6 +94,12 @@ interface Props {
 function Canvas({ editor, drawing, onChange }: Props) {
   const flow = useReactFlow();
   const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Buttons that appear below make the canvas smaller, so bring everything back into view
+    const watcher = new ResizeObserver(() => void flow.fitView({ maxZoom: 1, padding: 0.15 }));
+    watcher.observe(box.current!);
+    return () => watcher.disconnect();
+  }, [flow]);
   const [nodes, setNodes, onNodesChange] = useNodesState<BlockNode>(
     drawing.nodes.map((n) => ({
       id: n.id,
