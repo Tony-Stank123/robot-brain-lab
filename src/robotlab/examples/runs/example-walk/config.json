@@ -1,0 +1,8 @@
+{
+  "name": "walk",
+  "robot": "unitree_go1",
+  "seed": 1,
+  "robots": 4096,
+  "steps": 30000000,
+  "save_every": 25
+}

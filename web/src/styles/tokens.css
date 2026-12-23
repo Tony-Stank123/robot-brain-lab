@@ -1,0 +1,99 @@
+/* Every colour, size and shadow. Blue is your robot and what you selected. Orange is the second robot. */
+:root {
+  color-scheme: dark;
+  --bg: #131518;
+  --panel: #1d2024;
+  --raised: #2a2e34;
+  --hover: #343940;
+  --press: #3d434b;
+  --field: #141619;
+  --line: rgb(255 255 255 / 0.08);
+  --edge: rgb(255 255 255 / 0.13);
+  --text: #eceef0;
+  --soft: #abb1b9;
+  --faint: #8b929b;
+  --ink: #eceef0;
+  --on-ink: #17191c;
+  --ink-hover: #ffffff;
+  --accent: #62aaf7;
+  --accent-fill: #2f7fe0;
+  --accent-wash: rgb(74 157 248 / 0.15);
+  --s0: #338ced;
+  --s1: #e76624;
+  --s2: #00a888;
+  --s3: #d28e05;
+  --good: #43b988;
+  --bad: #f4766f;
+  --bad-wash: rgb(244 118 111 / 0.13);
+  --warn: #e3a93f;
+  --warn-wash: rgb(227 169 63 / 0.12);
+  --float: 0 0 0 1px rgb(255 255 255 / 0.09), 0 16px 40px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.35);
+  --glass: rgb(29 32 36 / 0.82);
+  --floor: #474c53;
+  --far: #2b2f34;
+  --grid: #ffffff;
+  --dots: #343940;
+  --chip-a: #4a9bf2;
+  --chip-b: #ee7a3e;
+  --on-chip: #131518;
+
+  --radius: 10px;
+  --control: 6px;
+  --rail: 76px;
+  --bar: calc(46px - var(--strip, 0px)); /* the Windows app keeps a strip above the page, to resize by */
+  --gap: 8px;
+  --quick: 120ms ease-out;
+  font-size: 14px;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #d9dce0;
+  --panel: #f6f7f8;
+  --raised: #ffffff;
+  --hover: #eceef1;
+  --press: #e1e4e8;
+  --field: #ffffff;
+  --line: rgb(20 24 28 / 0.1);
+  --edge: rgb(20 24 28 / 0.18);
+  --text: #1a1d21;
+  --soft: #4f565f;
+  --faint: #646b74;
+  --ink: #1d2024;
+  --on-ink: #f8f9fa;
+  --ink-hover: #000000;
+  --accent: #0b5fc9;
+  --accent-fill: #1769d6;
+  --accent-wash: rgb(23 105 214 / 0.1);
+  --s0: #1769d6;
+  --s1: #d9541a;
+  --s2: #00937a;
+  --s3: #b07c00;
+  --good: #12805a;
+  --bad: #c13a33;
+  --bad-wash: rgb(193 58 51 / 0.09);
+  --warn: #8f6100;
+  --warn-wash: rgb(176 124 0 / 0.12);
+  --float: 0 0 0 1px rgb(20 24 28 / 0.1), 0 16px 40px rgb(20 24 28 / 0.2), 0 2px 8px rgb(20 24 28 / 0.1);
+  --glass: rgb(250 251 252 / 0.86);
+  --floor: #eceef0;
+  --far: #c9ced4;
+  --grid: #20262c;
+  --dots: #cdd2d8;
+  --chip-a: #1769d6;
+  --chip-b: #c0501b;
+  --on-chip: #ffffff;
+}
+:root {
+  --code-key: #7db8f7;
+  --code-string: #8cc7a4;
+  --code-number: #e0b36a;
+  --code-comment: #868d96;
+  --code-name: #c3cad3;
+}
+:root[data-theme="light"] {
+  --code-key: #0b5fc9;
+  --code-string: #1c7350;
+  --code-number: #8a5a00;
+  --code-comment: #646b74;
+  --code-name: #39414a;
+}

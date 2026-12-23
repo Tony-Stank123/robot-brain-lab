@@ -38,6 +38,8 @@ def scene_description(sim: Simulation, version: int = 1, lanes: int = 1) -> dict
     bodies = shown_bodies(sim)
     names = [model.body(b).name.removeprefix(PREFIX) for b in bodies]
     parts = []
+    # Details called look_ are sites: they are seen, but have no weight and touch nothing
+    looks = [s for s in range(model.nsite) if "look_" in model.site(s).name]
     for g in range(model.ngeom):
         shape = _SHAPES.get(model.geom_type[g])
         body = int(model.geom_bodyid[g])
@@ -52,12 +54,31 @@ def scene_description(sim: Simulation, version: int = 1, lanes: int = 1) -> dict
                 if mine
                 else names[index].split("_")[-1],
                 "object": mine,
+                "movable": mine and sim.world.objects[int(names[index][6:])].movable,
                 "shape": shape,
                 "mesh": int(model.geom_dataid[g]),
                 "size": model.geom_size[g].tolist(),
                 "colour": model.geom_rgba[g][:3].tolist(),
+                "alpha": float(model.geom_rgba[g][3]),
                 "pos": model.geom_pos[g].tolist(),
                 "quat": model.geom_quat[g].tolist(),  # w, x, y, z
+            }
+        )
+    for s in looks:
+        body = bodies.index(int(model.site_bodyid[s]))
+        parts.append(
+            {
+                "body": body,
+                "kind": names[body].split("_")[-1],
+                "object": False,
+                "movable": False,
+                "shape": _SHAPES[model.site_type[s]],
+                "mesh": -1,
+                "size": model.site_size[s].tolist(),
+                "colour": model.site_rgba[s][:3].tolist(),
+                "alpha": float(model.site_rgba[s][3]),
+                "pos": model.site_pos[s].tolist(),
+                "quat": model.site_quat[s].tolist(),
             }
         )
     return {

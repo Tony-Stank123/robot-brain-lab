@@ -2,7 +2,8 @@
 
     uv run python packaging/windows/build.py
 
-Add --same-packages to reuse the packages of the last build, when only our own code changed.
+Add --same-packages to reuse the packages of the last build, when only our own code changed, and
+--out FOLDER to put the result somewhere else than in dist.
 
 It needs nothing besides uv: the C# compiler and the packer are parts of Windows. Versions come from
 uv.lock, so the app uses exactly the packages that were tested.
@@ -22,6 +23,7 @@ import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from xml.etree import ElementTree
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -164,7 +166,8 @@ def add_our_code(engine: Path) -> None:
 
 def make_training_list(files: Path, core: dict[str, str]) -> None:
     """Only what the engine doesn't already have in the same version."""
-    train = requirements("--group", "train")
+    # torchrunx is for training on several graphics cards at once, and the only part under the GPL
+    train = requirements("--group", "train", "--prune", "torchrunx")
     there = {
         n
         for n, b in core.items()
@@ -193,30 +196,93 @@ def webview(files: Path, work: Path) -> None:
         (files / "LICENSES.txt").write_bytes(
             b"Robot Brain Lab includes free software. The licence of each Python package is in\r\n"
             b"engine\\Lib\\site-packages, in the folder ending in .dist-info, and Python's own in engine\\LICENSE.txt.\r\n"
-            b"The robot models keep their licences in engine\\Lib\\site-packages\\robotlab\\robots.\r\n\r\n"
+            b"The robot models keep their licences in engine\\Lib\\site-packages\\robotlab\\robots, and\r\n"
+            b"NOTICES.txt in engine\\Lib\\site-packages\\robotlab\\web_dist has those of the screens.\r\n\r\n"
             b"Microsoft WebView2\r\n\r\n" + z.read("LICENSE.txt")
         )
 
 
-def icon(path: Path) -> None:
-    """The dog from the page's tab, drawn at every size Windows asks for."""
+def outline(path: str) -> list[list[tuple[float, float]]]:
+    """The points of an SVG path. Knows the commands that our icon uses: M, L, H, V, C and Z."""
+    lines: list[list[tuple[float, float]]] = []
+    for command, rest in re.findall(r"([A-Za-z])([^A-Za-z]*)", path):
+        n = [float(v) for v in re.findall(r"-?[\d.]+", rest)]
+        if command == "M":
+            lines.append([])
+        line = lines[-1]
+        if command in "ML":
+            line += zip(n[::2], n[1::2], strict=True)
+        elif command == "H":
+            line += [(x, line[-1][1]) for x in n]
+        elif command == "V":
+            line += [(line[-1][0], y) for y in n]
+        elif command == "C":
+            for i in range(0, len(n), 6):
+                a, (b, c, d) = line[-1], zip(n[i : i + 6 : 2], n[i + 1 : i + 6 : 2], strict=True)
+                for t in (k / 12 for k in range(1, 13)):
+                    w = ((1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t**3)
+                    line.append(
+                        tuple(sum(f * p[j] for f, p in zip(w, (a, b, c, d))) for j in (0, 1))
+                    )
+        elif command == "Z":
+            line.append(line[0])
+        else:
+            sys.exit(f"The icon uses {command}, which build.py can't draw.")
+    return lines
+
+
+def draw_icon(size: int, only_robot: bool = False):
+    """The page's own icon. The robot's body is a quarter of its height, so its edges stay sharp when small."""
     from PIL import Image, ImageDraw
 
-    k = 64
-    big = Image.new("RGBA", (16 * k, 16 * k))
-    d = ImageDraw.Draw(big)
-    d.rounded_rectangle((0, 0, 16 * k - 1, 16 * k - 1), 3 * k, fill="#1f6153")
-    for x, y, w, h in ((3, 6, 10, 3), (4, 9, 2, 4), (10, 9, 2, 4), (11, 4, 3, 3)):
-        d.rectangle((x * k, y * k, (x + w) * k - 1, (y + h) * k - 1), fill="#f7b733")
-    big.save(path, sizes=[(s, s) for s in (16, 20, 24, 32, 40, 48, 64, 128, 256)])
+    svg = ElementTree.parse(ROOT / "web/src/icon.svg").getroot()
+    tag = "{http://www.w3.org/2000/svg}"
+    robot = svg.find(f"{tag}g")
+    dx, dy = (float(v) for v in re.findall(r"[\d.]+", robot.get("transform")))
+    finer = 4096 // size  # drawn this many times bigger, then made smaller for smooth edges
+    s = size * finer / float(svg.get("viewBox").split()[2])
+    picture = Image.new("RGBA", (size * finer, size * finer))
+    pen = ImageDraw.Draw(picture)
+
+    def dot(x: float, y: float, r: float, color: str) -> None:
+        pen.ellipse(((x - r) * s, (y - r) * s, (x + r) * s, (y + r) * s), fill=color)
+
+    tile = svg.find(f"{tag}rect")
+    if not only_robot:
+        all_of_it = (0, 0, picture.width - 1, picture.height - 1)
+        pen.rounded_rectangle(all_of_it, float(tile.get("rx")) * s, fill=tile.get("fill"))
+    for part in robot:
+        if part.tag == f"{tag}circle":
+            if size >= 24 and not only_robot:  # smaller, they are only a smudge
+                x, y, r = (float(part.get(n)) for n in ("cx", "cy", "r"))
+                dot(x + dx, y + dy, r, part.get("fill"))
+            continue
+        for line in outline(part.get("d")):
+            points = [(x + dx, y + dy) for x, y in line]
+            if part.get("fill") != "none":
+                pen.polygon([(x * s, y * s) for x, y in points], fill=part.get("fill"))
+                continue
+            wide, color = float(part.get("stroke-width")), part.get("stroke")
+            pen.line([(x * s, y * s) for x, y in points], fill=color, width=round(wide * s))
+            for x, y in points:
+                dot(x, y, wide / 2, color)
+    return picture.reduce(finer)
 
 
 def compile_app(files: Path, work: Path) -> Path:
-    exe, ico = work / "app.exe", work / "app.ico"
-    icon(ico)
+    exe, ico, robot = work / "app.exe", work / "app.ico", work / "robot.png"
+    sizes = [draw_icon(s) for s in (256, 128, 64, 48, 40, 32, 24, 20, 16)]
+    sizes[0].save(ico, append_images=sizes[1:], sizes=[i.size for i in sizes])
+    draw_icon(256, only_robot=True).save(robot)
+    number = tomllib.loads((ROOT / "pyproject.toml").read_text("utf8"))["project"]["version"]
+    (work / "version.cs").write_text(
+        "using System.Reflection;\n"
+        f'[assembly: AssemblyVersion("{number}.0")]\n[assembly: AssemblyFileVersion("{number}.0")]\n'
+    )
     run(CSC, "/nologo", "/target:winexe", "/platform:x64", "/optimize+", f"/out:{exe}", f"/win32icon:{ico}",
-        f"/win32manifest:{HERE / 'app.manifest'}", "/r:Microsoft.CSharp.dll", "/r:System.Core.dll",
-        *(f"/r:{files / f'Microsoft.Web.WebView2.{n}.dll'}" for n in ("Core", "WinForms")), HERE / "App.cs")  # fmt: skip
+        f"/win32manifest:{HERE / 'app.manifest'}", f"/resource:{robot},robot.png", f"/resource:{HERE / 'scene.jpg'},scene.jpg",
+        "/r:Microsoft.CSharp.dll", "/r:System.Core.dll",
+        *(f"/r:{files / f'Microsoft.Web.WebView2.{n}.dll'}" for n in ("Core", "WinForms")), HERE / "App.cs", work / "version.cs")  # fmt: skip
     return exe
 
 
@@ -274,7 +340,8 @@ def main() -> None:
         shutil.rmtree(work, ignore_errors=True)
         files.mkdir(parents=True)
         make_engine(files / "engine", core)
-    OUT.mkdir(exist_ok=True)
+    out = Path(sys.argv[sys.argv.index("--out") + 1]) if "--out" in sys.argv else OUT
+    out.mkdir(parents=True, exist_ok=True)
     say("Our code")
     add_our_code(files / "engine")
     make_training_list(files, core)
@@ -284,15 +351,15 @@ def main() -> None:
     total = sum(f.stat().st_size for f in files.rglob("*") if f.is_file())
     say(f"Packing {total / 1e6:.0f} MB")
     cabinets = pack_all(files, work)
-    setup = OUT / "Robot Brain Lab Setup.exe"
-    with setup.open("wb") as out:
-        out.write(exe.read_bytes())
+    setup = out / "Robot Brain Lab Setup.exe"
+    with setup.open("wb") as whole:
+        whole.write(exe.read_bytes())
         for cabinet in cabinets:
             with cabinet.open("rb") as f:
-                shutil.copyfileobj(f, out, 1 << 20)
+                shutil.copyfileobj(f, whole, 1 << 20)
         lengths = [c.stat().st_size for c in cabinets]
-        out.write(struct.pack(f"<{len(lengths) + 1}q", *lengths, len(lengths)) + b"RBLSETUP")
-    say(f"Done: {setup.relative_to(ROOT)}, {setup.stat().st_size / 1e6:.0f} MB")
+        whole.write(struct.pack(f"<{len(lengths) + 1}q", *lengths, len(lengths)) + b"RBLSETUP")
+    say(f"Done: {setup}, {setup.stat().st_size / 1e6:.0f} MB")
     print(json.dumps({"sha256": hashlib.sha256(setup.read_bytes()).hexdigest()}))
 
 

@@ -1,18 +1,21 @@
 # Robot Brain Lab
 
-Build a brain for a simulated robot, train it, and find out what knocks it down. It runs on your own computer, in your browser.
+Build a brain for a simulated robot, train it, and find out what knocks it down. It runs on your own computer.
 
+![A robot dog in front of stairs, with the tools to build a world beside it](docs/pictures/world.png)
+
+- **Lessons:** ten short ones with goals the app checks, from steering a robot to training and exporting your own brain.
 - **Machines:** a robot dog (Unitree Go1), a drone, a rover, or your own from a MuJoCo model.
-- **Brains:** visual blocks, a neural network, your own Python, or a hybrid in which a network learns on top of your blocks or code.
+- **Brains:** connected nodes, a neural network, your own Python, or a hybrid in which a network learns on top of your nodes or code.
 - **Worlds:** boxes, balls, ramps, stairs, walls, gates and ice.
 - **Your own parts:** sensors, rewards and machines are files you can write.
-- **Real robots:** export a trained brain with a controller and its training data.
+- **Nothing hidden:** **Code** shows the Python behind every brain, and **Export** makes a project for GitHub or a pack for a real robot.
 
 **Results come from simulation and may not transfer to a real robot.** No exported brain has been tried on real hardware.
 
 ## The Windows app
 
-Run `Robot Brain Lab Setup.exe` and press **Install**. It needs 64-bit Windows and about 200 MB. It has been tried on Windows 11 only. Training also needs an NVIDIA
+Run `Robot Brain Lab Setup.exe` and press **Install**. It needs 64-bit Windows and about 200 MB. It has been tried on one PC with Windows 11. Training also needs an NVIDIA
 graphics card and one bigger download, which the **Train** screen offers. [packaging/windows](packaging/windows/README.md) explains how the
 setup file is made.
 
@@ -32,16 +35,17 @@ Delete that folder to remove it.
 
 ## Your first ten minutes
 
-The app opens with a **pre-trained** dog that already walks. The **Missions** box in the corner shows you around:
+The app opens on **Learn**, with a **pre-trained** dog that already walks. Press **Start lesson 1** and follow the goals, or look around by yourself:
 
-1. **Watch:** steer it.
-2. **Test:** shove it, ice the floor, add weight, tilt the ground, or break a leg. The Arena puts two brains side by side.
-3. **Build:** press **Run it** to run a brain made of blocks. Change a number and watch it change. **Show me the code** shows the Python
-   that runs. That makes a copy: Python doesn't turn back into blocks.
-4. **Train:** press **Start training**. A dog takes about 10 minutes on an RTX 4050 laptop. Close games first, because training needs about
-   2.3 GB of graphics memory and 3 GB of RAM. You can pause, close the app and continue later.
+1. **Watch:** steer the robot with the round pad or the arrow keys.
+2. **Test:** shove it, ice the floor, add weight, tilt the ground, or break a leg. You can put two brains side by side.
+3. **Build:** press **Run** to run a brain made of nodes. Change a number and watch the robot change. **Practise** lets the computer look for better
+   numbers, on any PC. **To code** turns your nodes into Python. That makes a copy: Python doesn't turn back into nodes.
+4. **Train:** look at the example run, or press **New training**. A dog takes about 10 minutes on an RTX 4050 laptop. Close games first, because training
+   needs about 2.3 GB of graphics memory and 3 GB of RAM. You can pause, close the app and continue later.
 
-**World** is where you place obstacles. **Lab** compares runs, shows every setting and holds the results of studies.
+**World** is where you place obstacles. **Lab** compares runs, shows every setting and holds the results of studies. After the last lesson, the app
+suggests where to go next: free courses, tools professionals use, and small robots you can build.
 
 ## For researchers
 
@@ -80,12 +84,13 @@ If that fails with a "path too long" error, move the project to a shorter folder
 | `src/robotlab/labenv.py`, `tasks.py`, `train.py` | Thousands of robots on the graphics card |
 | `src/robotlab/blocks.py`, `programs.py`, `learned.py` | The block compiler, code brains, sensors and rewards, and trained brains |
 | `src/robotlab/evaluate.py`, `torture.py`, `study.py` | Tests and experiments |
-| `src/robotlab/deploy.py` | The pack for real robots |
+| `src/robotlab/deploy.py`, `project.py` | The pack for real robots, and the project for GitHub |
+| `src/robotlab/tune.py` | Practice without a graphics card |
 | `src/robotlab/robots/` | The machines |
 | `src/robotlab/server.py`, `web/` | The local server and the page |
 
 More: [design](docs/DESIGN.md), [plan](PLAN.md), [dated log](LOG.md), [ideas for later](LATER.md), [60-second demo](docs/DEMO.md),
-[test with friends](docs/FRIEND_TEST.md).
+[test with friends](docs/FRIEND_TEST.md), [selling or sharing it](docs/SELLING.md).
 
 ## Credits
 
@@ -96,4 +101,4 @@ More: [design](docs/DESIGN.md), [plan](PLAN.md), [dated log](LOG.md), [ideas for
 - Training: [mjlab](https://github.com/mujocolab/mjlab) (Apache-2.0) and [RSL-RL](https://github.com/leggedrobotics/rsl_rl)
   (BSD-3-Clause). The learning method is PPO: Schulman and others, "Proximal Policy Optimization Algorithms",
   [arXiv:1707.06347](https://arxiv.org/abs/1707.06347), 2017.
-- Page: React, Three.js, React Flow and CodeMirror (MIT). Font: Bricolage Grotesque (SIL Open Font License 1.1).
+- Page: React, Three.js, React Flow and CodeMirror (MIT). Font: Mona Sans (SIL Open Font License 1.1). Icons: Fluent UI System Icons (MIT).

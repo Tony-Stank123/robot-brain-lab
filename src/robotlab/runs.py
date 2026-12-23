@@ -22,6 +22,7 @@ from .physics import physics_hash
 from .robots import load_robot
 from .worlds import PRESETS, World
 
+EXAMPLES = Path(__file__).parent / "examples" / "runs"  # real runs that come with the app
 STEPS_PER_ROUND = 24  # decisions each robot makes before the brain is improved
 _PACKAGES = [
     "robotlab",

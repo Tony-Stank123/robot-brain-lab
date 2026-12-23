@@ -22,7 +22,7 @@ from .library import open_brain
 from .physics import physics_hash
 from .robots import load_robot
 from .robots.base import PREFIX, Robot
-from .runs import as_csv, read_rows, write_json
+from .runs import EXAMPLES, as_csv, load_config, read_rows, write_json
 from .simulation import Simulation
 
 OUTSIDE = Path(__file__).parent / "examples" / "robot"  # files that work without this app
@@ -297,8 +297,14 @@ def drive(folder: Path, robot: str, trials: int = 3, forward: float = 0.5) -> di
 
 
 def run_of(path: Path) -> Path | None:
-    """The training run a brain file came from."""
-    return next((p for p in path.parents[:2] if (p / "metrics.jsonl").exists()), None)
+    """The training run a brain file came from. The pre-trained dog's comes with the app."""
+    for run in path.parents[:2]:
+        if (run / "metrics.jsonl").exists():
+            return run
+    for run in EXAMPLES.iterdir():
+        if path == load_robot(load_config(run).robot).pretrained_path:
+            return run
+    return None
 
 
 def write_brain(path: Path, robot: str, folder: Path) -> dict[str, Any]:

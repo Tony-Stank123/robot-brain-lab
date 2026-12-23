@@ -1,8 +1,9 @@
-/** The Test screen: poke the machine yourself, race two brains, or run the fixed torture test. */
-import { useState } from "react";
-import { ask, brainName, usePolled, type BrainChoice, type Machine } from "./api";
-import type { Message, Status } from "./live";
-import { Choice, Pick, Warning } from "./ui";
+/** The Test screen: poke the robot yourself, race two brains, or run the fixed torture test. */
+import { useEffect, useState } from "react";
+import { ask, brainOptions, usePolled, type BrainChoice, type Machine } from "./api";
+import { Body, STRENGTHS } from "./Body";
+import { happened, send, useStatus, watch } from "./store";
+import { Button, Choice, complain, Notice, Section, Select, Term } from "./ui";
 
 interface Result {
   label: string;
@@ -13,6 +14,7 @@ interface Result {
 }
 interface Report {
   score?: number;
+  changed?: boolean; // the brain is no longer the one that was tested
   groups?: { name: string; score: number; results: Result[] }[];
   error?: string;
 }
@@ -22,168 +24,157 @@ interface Torture {
   results: Record<string, Report>;
 }
 
-interface Props {
-  machine: Machine;
-  status: Status;
-  send: (m: Message) => void;
-}
+const GRIPS = [["Normal", 1], ["Wet", 0.3], ["Ice", 0.1], ["Oil", 0.04]] as const;
+const SLOPES = [["Down", -10], ["Flat", 0], ["Up", 10], ["Steep", 18]] as const;
+const MOTORS = [["Normal", 1], ["Tired", 0.6], ["Weak", 0.35]] as const;
 
-const GRIPS = [
-  ["Normal", 1],
-  ["Wet", 0.3],
-  ["Ice", 0.1],
-  ["Oil", 0.04],
-] as const;
-const SLOPES = [
-  ["Down", -10],
-  ["Flat", 0],
-  ["Up", 10],
-  ["Steep", 18],
-] as const;
-const MOTORS = [
-  ["Normal", 1],
-  ["Tired", 0.6],
-  ["Weak", 0.35],
-] as const;
-const STRENGTHS = [
-  ["Gentle", 0.8],
-  ["Hard", 1.5],
-  ["Brutal", 2.5],
-] as const;
-
-export function TestScreen({ machine, status, send }: Props) {
+export function TestScreen({ machine, item }: { machine: Machine; item: string | null }) {
   const brains = usePolled<BrainChoice[]>(`brains?for=${machine.id}`, 5, () => true);
-  const torture = usePolled<Torture>("torture", 1, () => true);
-  const [strength, setStrength] = useState<number>(1.5);
-  const [problem, setProblem] = useState<string | null>(null);
-  const choices = (brains.value ?? []).map((b) => [b.id, brainName(b)] as const);
-  const mine = status.brain?.id ?? "stand";
-  const rival = status.rival?.brain?.id ?? null;
-  const loads = machine.kind === "legs" ? [0, 3, 6, 10] : [0, 0.2, 0.5, 1];
-  const strengths = machine.limbs.map((l) => status.weak?.[l] ?? 1).filter((s) => s > 0);
-  const power = Math.min(1, ...strengths);
-  const shown = [mine, ...(rival && rival !== mine ? [rival] : [])];
-  const key = (id: string) => `${machine.id}:${id}`;
-  const busy = shown.some((id) => torture.value?.running?.id === key(id) || torture.value?.waiting.includes(key(id)));
-
+  const mine = useStatus((s) => s.brain ?? null);
+  const rival = useStatus((s) => s.rival?.brain ?? null);
   return (
-    <aside className="side" aria-label="Test">
-      <h2>Try to knock it down</h2>
-      <p className="soft">Give it a shove, spill something, or switch off some motors, and see how it copes.</p>
-      <Choice name="Shove" options={STRENGTHS} value={strength} onChange={setStrength} />
-      <div className="chips">
-        <button onClick={() => send({ shove: [strength, 0] })}>From the right</button>
-        <button onClick={() => send({ shove: [-strength, 0] })}>From the left</button>
-        <button onClick={() => send({ shove: [0, strength] })}>From behind</button>
-        <button onClick={() => send({ shove: [0, -strength] })}>Head on</button>
-      </div>
-      {machine.kind !== "rotors" && (
-        <Choice name="Floor" options={GRIPS} value={status.grip ?? 1} onChange={(grip) => send({ grip })} />
-      )}
-      {machine.kind !== "rotors" && (
-        <>
-          <Choice name="Hill" options={SLOPES} value={status.slope ?? 0} onChange={(slope) => send({ slope })} />
-          {!!status.slope && (
-            <p className="soft">
-              The machine feels a {Math.abs(status.slope)} degree hill, uphill to the right on the map. The picture still
-              looks flat.
-            </p>
-          )}
-        </>
-      )}
-      <Choice
-        name="Extra weight"
-        options={loads.map((kg) => [kg ? `${kg} kg` : "None", kg] as const)}
-        value={status.load ?? 0}
-        onChange={(load) => send({ load })}
-      />
-      {!!machine.limbs.length && (
-        <Choice
-          name="Motors"
-          options={MOTORS}
-          value={power}
-          onChange={(s) => machine.limbs.forEach((limb) => send({ limb: [limb, s] }))}
+    <div className="panel scrolls">
+      <header>
+        <h2>How much can it take?</h2>
+      </header>
+      <div className="lanes">
+        <b className="lane a">A</b>
+        <Select label="Robot A" hideLabel value={mine?.id ?? ""} options={brainOptions(brains.value, mine)} onChange={watch} />
+        <b className={rival ? "lane b" : "lane"}>B</b>
+        <Select
+          label="Robot B"
+          hideLabel
+          value={rival?.id ?? ""}
+          options={[{ value: "", label: "Nobody beside it" }, ...brainOptions(brains.value, rival)]}
+          onChange={(id) => send({ rival: id || null })}
         />
-      )}
-      {!!machine.limbs.length && (
-        <>
-          <h3>Break something</h3>
-          <p className="soft">
-            A broken part goes{" "}
-            <dfn title="Its motors give no force at all, but the joints still move freely">limp</dfn>.
-          </p>
-          <div className="chips">
-            {machine.limbs.map((limb) => {
-              const broken = status.weak?.[limb] === 0;
-              return (
-                <button key={limb} aria-pressed={broken} onClick={() => send({ limb: [limb, broken ? 1 : 0] })}>
-                  {limb[0]!.toUpperCase() + limb.slice(1)}
-                </button>
-              );
-            })}
-          </div>
-        </>
-      )}
-      <button onClick={() => send({ command: "heal" })}>Repair everything</button>
-
-      <h3>Arena</h3>
-      <p className="soft">Put a second brain beside the first. Both get the same orders and the same shoves.</p>
-      <Pick label="Yellow" value={mine} options={choices} onChange={(brain) => send({ brain })} />
-      <Pick
-        label="Blue"
-        value={rival ?? ""}
-        options={[["", "Nobody"], ...choices]}
-        onChange={(id) => send({ rival: id || null })}
+      </div>
+      <Choice
+        hideName
+        name="How to test"
+        options={[["By hand", "hand"], ["Torture test", "torture"]] as const}
+        value={item === "torture" ? "torture" : "hand"}
+        onChange={(way) => (location.hash = way === "torture" ? "test/torture" : "test")}
       />
-
-      <h3>Torture test</h3>
-      <p className="soft">
-        The same shoves, floors, breakages and obstacles for every brain, 3 tries each. A try counts only if it stays up{" "}
-        <em>and</em> still follows orders.
-      </p>
-      <button
-        className="main"
-        disabled={busy}
-        onClick={() =>
-          ask("torture", { brains: shown }).then(
-            () => {
-              setProblem(null);
-              torture.refresh();
-            },
-            (e: Error) => setProblem(e.message),
-          )
-        }
-      >
-        {busy ? "Testing" : shown.length > 1 ? "Test both brains" : "Run the torture test"}
-      </button>
-      {busy && <progress value={torture.value?.running?.progress ?? 0} aria-label="Test progress" />}
-      <Warning>{problem}</Warning>
-      <Scores
-        reports={shown
-          .map((id, i) => ({
-            side: i ? "Blue" : "Yellow",
-            report: torture.value?.results[key(id)],
-          }))
-          .filter((r): r is { side: string; report: Report } => !!r.report)}
-      />
-    </aside>
+      {item === "torture" ? (
+        <TortureTest machine={machine} mine={mine?.id ?? "stand"} rival={rival?.id ?? null} />
+      ) : (
+        <ByHand machine={machine} both={!!rival} />
+      )}
+    </div>
   );
 }
 
-function Scores({ reports }: { reports: { side: string; report: Report }[] }) {
-  const good = reports.filter((r) => r.report.groups);
-  const failed = reports.find((r) => r.report.error);
-  if (failed) return <Warning>The test of {failed.side.toLowerCase()} didn't finish. {failed.report.error}</Warning>;
-  if (!good.length) return null;
-  const both = good.length > 1;
+function ByHand({ machine, both }: { machine: Machine; both: boolean }) {
+  const [strength, setStrength] = useState(1.5);
+  const now = useStatus((s) => ({ weak: s.weak ?? {}, grip: s.grip ?? 1, load: s.load ?? 0, slope: s.slope ?? 0 }));
+  const loads = machine.kind === "legs" ? [0, 3, 6, 10] : [0, 0.2, 0.5, 1];
+  const working = machine.limbs.map((l) => now.weak[l] ?? 1).filter((s) => s > 0);
+  const whole = !Object.keys(now.weak).length && now.grip === 1 && !now.load && !now.slope;
+  return (
+    <>
+      <Section title={both ? "Push both" : "Push it"}>
+        <Choice name="How hard" hideName options={STRENGTHS} value={strength} onChange={setStrength} />
+        <Body machine={machine} strength={strength} breakable />
+        {!!machine.limbs.length && (
+          <p className="small soft">
+            The arrows push. Click a round {machine.kind === "legs" ? "leg" : machine.kind === "wheels" ? "wheel" : "rotor"} to make it{" "}
+            <Term means="Its motors give no force at all, but the joints still move freely">limp</Term>, and again to repair it.
+          </p>
+        )}
+      </Section>
+      <Section title="Make it harder">
+        {machine.kind !== "rotors" && (
+          <>
+            <Choice name="Floor" options={GRIPS} value={now.grip} onChange={(grip) => send({ grip })} />
+            <Choice name="Hill" options={SLOPES} value={now.slope} onChange={(slope) => send({ slope })} />
+            {!!now.slope && (
+              <p className="small soft">It feels a {Math.abs(now.slope)} degree hill, although the floor in the picture still looks flat.</p>
+            )}
+          </>
+        )}
+        <Choice
+          name="Extra weight"
+          options={loads.map((kg) => [kg ? `${kg} kg` : "None", kg] as const)}
+          value={now.load}
+          onChange={(load) => send({ load })}
+        />
+        {!!machine.limbs.length && (
+          <Choice
+            name="Motors"
+            options={MOTORS}
+            value={Math.min(1, ...working)}
+            onChange={(s) => machine.limbs.forEach((limb) => send({ limb: [limb, s] }))}
+          />
+        )}
+      </Section>
+      <Button icon="wrench" wide disabled={whole} onClick={() => send({ command: "heal" })}>
+        Repair everything
+      </Button>
+    </>
+  );
+}
+
+function TortureTest({ machine, mine, rival }: { machine: Machine; mine: string; rival: string | null }) {
+  const torture = usePolled<Torture>("torture", 1, () => true);
+  const shown = [mine, ...(rival && rival !== mine ? [rival] : [])];
+  const key = (id: string) => `${machine.id}:${id}`;
+  const state = torture.value;
+  const running = shown.findIndex((id) => state?.running?.id === key(id));
+  const busy = running >= 0 || shown.some((id) => state?.waiting.includes(key(id)));
+  const reports = shown.map((id) => state?.results[key(id)]);
+  const finished = !busy && reports.every((r) => r?.groups && !r.changed);
+  const old = reports.flatMap((r, i) => (r?.changed ? ["AB"[i]!] : []));
+
+  // Said again with every look at the results, so that it also counts for a goal you reach later
+  useEffect(() => {
+    if (finished) happened("tortured", shown.length);
+  }, [state, finished]);
+
+  const start = () => ask("torture", { brains: shown }).then(torture.refresh, complain);
+  const failed = reports.findIndex((r) => r?.error);
+  return (
+    <>
+      <p className="soft">
+        Every brain gets the same shoves, floors, breakages and obstacles, 3 tries each. A try counts only if the robot stays up and
+        still follows orders.
+      </p>
+      {busy ? (
+        <div className="working">
+          <p role="status">
+            {running < 0 ? "Waiting for another test" : `Testing ${shown.length > 1 ? "AB"[running] : "it"}`}
+            <span className="soft">{running < 0 ? "" : ` ${Math.round(state!.running!.progress * 100)}%`}</span>
+          </p>
+          <progress value={state?.running?.progress ?? 0} aria-label="Test progress" />
+        </div>
+      ) : (
+        <Button className={finished ? "" : "primary"} icon="play" onClick={() => void start()}>
+          {finished ? "Test again" : shown.length > 1 ? "Test both brains" : "Run the torture test"}
+        </Button>
+      )}
+      {failed >= 0 && <Notice kind="bad">{`The test of ${"AB"[failed]} didn't finish. ${reports[failed]!.error}`}</Notice>}
+      {!busy && !!old.length && (
+        <Notice kind="warn">
+          {shown.length > 1 ? `${old.join(" and ")} changed` : "This brain changed"} after the test, so this score is an old one. Test
+          again for a new one.
+        </Notice>
+      )}
+      <Scores both={shown.length > 1} reports={reports.map((report, i) => ({ side: "AB"[i]!, report })).filter((r) => r.report?.groups)} />
+    </>
+  );
+}
+
+function Scores({ both, reports }: { both: boolean; reports: { side: string; report: Report | undefined }[] }) {
+  const first = reports[0]?.report;
+  if (!first) return null;
   return (
     <table className="scores">
       <thead>
         <tr>
-          <th scope="col">Out of 100</th>
-          {good.map((r) => (
+          <th scope="col">Score out of 100</th>
+          {reports.map((r) => (
             <th scope="col" key={r.side}>
-              {both ? r.side : "Score"}
+              {both ? <b className={`lane ${r.side.toLowerCase()}`}>{r.side}</b> : <span className="hidden">Score</span>}
             </th>
           ))}
         </tr>
@@ -191,33 +182,48 @@ function Scores({ reports }: { reports: { side: string; report: Report }[] }) {
       <tbody>
         <tr className="total">
           <th scope="row">Overall</th>
-          {good.map((r) => (
-            <td key={r.side}>{r.report.score}</td>
+          {reports.map((r) => (
+            <td key={r.side}>{r.report!.score}</td>
           ))}
         </tr>
-        {good[0]!.report.groups!.map((g, i) => [
-          <tr key={g.name} className="group">
-            <th scope="row">{g.name}</th>
-            {good.map((r) => (
-              <td key={r.side}>{r.report.groups![i]?.score}</td>
-            ))}
-          </tr>,
-          ...g.results.map((row, n) => (
-            <tr key={`${g.name} ${row.label}`}>
-              <th scope="row">{row.label}</th>
-              {good.map((r) => {
-                const x = r.report.groups![i]!.results[n]!;
-                const back = x.recovery !== null ? `. Back on course after ${x.recovery.toFixed(1)} s` : "";
-                return (
-                  <td key={r.side} title={`Stayed up ${x.survived} of ${x.trials}${back}`}>
-                    {x.kept_going} of {x.trials}
-                  </td>
-                );
-              })}
-            </tr>
-          )),
-        ])}
       </tbody>
+      {first.groups!.map((g, i) => (
+        <tbody key={g.name}>
+          <tr className="group">
+            <th scope="row">{g.name}</th>
+            {reports.map((r) => (
+              <td key={r.side}>{r.report!.groups![i]?.score}</td>
+            ))}
+          </tr>
+          {g.results.map((row, n) => (
+            <tr key={row.label}>
+              <th scope="row">{row.label[0]!.toUpperCase() + row.label.slice(1)}</th>
+              {reports.map((r) => (
+                <td key={r.side}>
+                  <Tries result={r.report!.groups![i]!.results[n]!} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      ))}
     </table>
+  );
+}
+
+/** One dot for each try. A filled one stayed up and followed orders. */
+function Tries({ result: r }: { result: Result }) {
+  const back = r.recovery !== null ? `. Back on course after ${r.recovery.toFixed(1)} s` : "";
+  return (
+    <span
+      className="tries"
+      role="img"
+      aria-label={`${r.kept_going} of ${r.trials}`}
+      data-tip={`Kept going in ${r.kept_going} of ${r.trials}, stayed up in ${r.survived}${back}`}
+    >
+      {Array.from({ length: r.trials }, (_, i) => (
+        <i key={i} className={i < r.kept_going ? "full" : undefined} />
+      ))}
+    </span>
   );
 }

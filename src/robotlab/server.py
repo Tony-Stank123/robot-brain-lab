@@ -8,7 +8,10 @@ need a secret cookie that is only given to our own page.
 import asyncio
 import contextlib
 import dataclasses
+import importlib.metadata
 import json
+import os
+import platform
 import re
 import secrets
 import subprocess
@@ -18,28 +21,32 @@ import threading
 from contextlib import asynccontextmanager
 from http.cookies import SimpleCookie
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 
 from . import designs
 from .blocks import BLOCKS, motor_choices, plain_name, sense_choices, starter
 from .designs import design_code, read_design, save_design
 from .desk import TortureDesk
-from .doctor import training_problems
+from .doctor import gpu_name, training_problems
 from .jobs import TrainingJobs
 from .learned import brain_about
-from .library import rest_brain
+from .library import brain_facts, rest_brain
 from .pack import MISSING, PackError, TrainingPack, can_train
 from .play import REST, PlaySession, brain_choice
 from .programs import ProgramError
+from .project import code_files
 from .robots import MachineError, load_robot, robot_names
 from .runs import GOALS, ConfigError, TrainConfig, filled_in, write_json
 from .simulation import Simulation
 from .study import all_studies
+from .tune import TuningDesk
 from .view import mesh_bytes, scene_description
 from .workbench import try_out
 from .worlds import KINDS, PRESETS, World, WorldError
@@ -47,8 +54,18 @@ from .worlds import KINDS, PRESETS, World, WorldError
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 WEB_DIR = Path(__file__).parent / "web_dist"
 WORLDS = Path("worlds")
+PROGRESS = Path("progress.json")  # which lessons are done
+NOTHING_TO_EXPORT = "The resting rule is built in, so there is nothing to export."
 SAFE_NAME = re.compile(r"[\w][\w \-]{0,39}")
 _NO_BUILD = "<p>The web page has not been built yet. In the <b>web</b> folder, run <code>npm run build</code>.</p>"
+
+
+def open_folder(folder: Path) -> None:
+    """Show a folder in the file manager."""
+    if os.name == "nt":
+        os.startfile(folder)
+    else:
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(folder)])
 
 
 class LocalOnly:
@@ -136,6 +153,11 @@ def _with_sensors(design: dict) -> dict:
     return designs.checked_design(design | {"sensors": texts})
 
 
+def _behaviour(design: dict) -> tuple:
+    """All that matters for what a brain does. Where its nodes lie on the canvas does not."""
+    return design["robot"], design_code(design), design["sensors"]
+
+
 def _only_ours(design: dict) -> bool:
     return design["kind"] == "blocks" and not design["sensors"]
 
@@ -148,10 +170,16 @@ def _world_or_none(file: Path) -> dict | None:
 
 
 def create_app(
-    port: int, robot: str = "unitree_go1", web_dir: Path = WEB_DIR, runs_dir: Path = Path("runs")
+    port: int,
+    robot: str = "unitree_go1",
+    web_dir: Path = WEB_DIR,
+    runs_dir: Path = Path("runs"),
+    session: PlaySession | None = None,
 ) -> FastAPI:
     token, cookie = secrets.token_urlsafe(32), f"robotlab_{port}"
-    session, jobs, desk = PlaySession(robot), TrainingJobs(runs_dir), TortureDesk(runs_dir)
+    session = session or PlaySession(robot)
+    jobs, desk = TrainingJobs(runs_dir), TortureDesk(runs_dir)
+    tuning = TuningDesk()
     pack = TrainingPack.of_this_app()
     shapes = {"version": 0, "sim": None, "scene": None}  # the scene on show, never stepped
     shapes_lock = threading.Lock()
@@ -198,7 +226,8 @@ def create_app(
         if not steps.isdecimal():
             raise KeyError(id)
         path = jobs.brain_file(run, int(steps))
-        label = f"Trained here, {int(steps) / 1e6:.1f} million steps"
+        origin = "Example" if jobs.is_example(run) else "Trained here"
+        label = f"{origin}, {int(steps) / 1e6:.1f} million steps"
         return brain_choice(id, label, str(path)), jobs.robot_of(run)
 
     def choose_brain(id: str) -> None:
@@ -222,15 +251,20 @@ def create_app(
         first = "walker" if machine.pretrained_path.exists() else "stand"
         session.set_stage(robot=name, brain=find_brain(first, name)[0], rival=None)
 
+    exporting: set[subprocess.Popen] = set()  # closing the app doesn't wait for these
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         session.start()
         choose_machine(robot)
         session.steer(0.5, 0, 0)
         yield
+        for program in list(exporting):
+            program.kill()
         session.stop()
         jobs.close()
         desk.close()
+        tuning.close()
 
     app = FastAPI(
         title="Robot Brain Lab", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
@@ -248,6 +282,12 @@ def create_app(
         )
         response.set_cookie(cookie, token, httponly=True, samesite="strict")
         return response
+
+    @app.get("/NOTICES.txt")
+    def notices():
+        if not (web_dir / "NOTICES.txt").exists():
+            raise HTTPException(404, "The page was built without its list of licences.")
+        return FileResponse(web_dir / "NOTICES.txt", media_type="text/plain; charset=utf-8")
 
     @app.get("/api/scene")
     def get_scene():
@@ -328,7 +368,7 @@ def create_app(
         if load_robot(robot).pretrained_path.exists():
             found.append({"id": "walker", "label": "Pre-trained"})
         for run in jobs.list():
-            if run["robot"] == robot and run["newest"]:
+            if run["robot"] == robot and run["newest"] and not run["example"]:
                 found.append(
                     {"id": f"{run['id']}/{run['newest']}", "run": run["id"], "steps": run["newest"]}
                 )
@@ -393,12 +433,18 @@ def create_app(
         if clean["kind"] == "blocks":  # made only of our own code, so there is nothing to try out
             design_code(clean)
         _, problem = (None, None) if _only_ours(clean) else try_out("brain", clean)
+        before = _design_or_none(designs.BRAINS / f"{clean['name']}.json")
         save_design(clean, designs.BRAINS)
+        if before is None:
+            desk.forget(f"design:{clean['name']}")
+        elif _behaviour(before) != _behaviour(clean):
+            desk.changed(f"design:{clean['name']}")
         return {"problem": problem}
 
     @app.delete("/api/designs/{name}", status_code=204)
     def delete_design(name: str):
         _design_file(name).unlink()
+        desk.forget(f"design:{name}")
 
     @app.get("/api/sensors/{name}")
     def get_sensor(name: str):
@@ -417,34 +463,141 @@ def create_app(
         """One file with everything the brain needs."""
         brain, _ = find_brain(id, session.stage["robot"])
         if brain["path"] is None:
-            raise HTTPException(404, "The resting rule is built in, so there is nothing to export.")
+            raise HTTPException(404, NOTHING_TO_EXPORT)
         name = re.sub(r"[^\w\- ]+", "_", id.removeprefix("design:"))
         return FileResponse(brain["path"], filename=name + Path(brain["path"]).suffix)
 
-    @app.get("/api/deploy/{id:path}")
-    def deploy_brain(id: str):
-        """A pack for a real robot. Made by another program, because it runs the brain's own code."""
+    def zipped(what: str, id: str, name: str, extra: dict[str, bytes | str]) -> Response:
+        """A zip file made by another program, because that runs the brain's own code.
+
+        `extra` holds more options. Bytes are handed over as a file.
+        """
         brain, robot = find_brain(id, session.stage["robot"])
         if brain["path"] is None:
-            raise HTTPException(404, "The resting rule is built in, so there is nothing to export.")
-        name = re.sub(r"[^\w\-]+", "_", id.removeprefix("design:")) + "-for-a-real-robot.zip"
+            raise HTTPException(404, NOTHING_TO_EXPORT)
         with tempfile.TemporaryDirectory() as folder:
             out = Path(folder) / "pack.zip"
-            command = [sys.executable, "-m", "robotlab.cli", "deploy", brain["path"]]
-            try:
-                done = subprocess.run(
-                    [*command, "--robot", robot, "--out", str(out)],
-                    check=False, capture_output=True, text=True, timeout=180, creationflags=NO_WINDOW,
-                )  # fmt: skip
-            except subprocess.TimeoutExpired:
-                raise HTTPException(422, "It took too long to try this brain out.") from None
-            if done.returncode:
-                raise HTTPException(
-                    422, done.stdout.strip()[-500:] or "This brain can't be exported."
-                )
+            command = [sys.executable, "-m", "robotlab.cli", what, brain["path"]]
+            command += ["--robot", robot, "--out", str(out)]
+            for option, value in extra.items():
+                if isinstance(value, bytes):
+                    (Path(folder) / option).write_bytes(value)
+                    value = str(Path(folder) / option)
+                command.append(f"--{option}={value}")
+            with subprocess.Popen(
+                command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, creationflags=NO_WINDOW,
+            ) as program:  # fmt: skip
+                exporting.add(program)
+                try:
+                    said, _ = program.communicate(timeout=180)
+                except subprocess.TimeoutExpired:
+                    program.kill()
+                    raise HTTPException(422, "It took too long to try this brain out.") from None
+                finally:
+                    exporting.discard(program)
+            if program.returncode:
+                raise HTTPException(422, said.strip()[-500:] or "This brain can't be exported.")
             data = out.read_bytes()
-        headers = {"Content-Disposition": f'attachment; filename="{name}"'}
+        headers = {"Content-Disposition": f'attachment; filename="{name}.zip"'}
         return Response(data, media_type="application/zip", headers=headers)
+
+    @app.get("/api/deploy/{id:path}")
+    def deploy_brain(id: str):
+        """A pack for a real robot."""
+        name = re.sub(r"[^\w\-]+", "_", id.removeprefix("design:"))
+        return zipped("deploy", id, f"{name}-for-a-real-robot", {})
+
+    @app.post("/api/project/{id:path}")
+    async def export_project(request: Request, id: str, title: str = "My robot brain"):
+        """A folder to show others: readable code, results and a README. The body may be a photo."""
+        picture = await request.body()
+        if picture and (not picture.startswith(b"\xff\xd8\xff") or len(picture) > 5_000_000):
+            raise HTTPException(422, "The picture must be a JPEG of at most 5 MB.")
+        title = " ".join(title.split())[:80] or "My robot brain"
+        extra: dict[str, bytes | str] = {"title": title}
+        if picture:
+            extra["picture"] = picture
+        _, robot = find_brain(id, session.stage["robot"])
+        tested = desk.state()["results"].get(desk.key(id, robot), {})
+        if "score" in tested and "changed" not in tested:
+            extra["torture"] = json.dumps(tested).encode()
+        name = re.sub(r"[^A-Za-z0-9]+", "-", title).strip("-") or "robot-brain"
+        return await run_in_threadpool(zipped, "project", id, name, extra)
+
+    @app.get("/api/program/{id:path}")
+    def get_program(id: str):
+        """The code of any brain, and of how it was trained."""
+        brain, robot = find_brain(id, session.stage["robot"])
+        if brain["path"] is None:
+            raise HTTPException(
+                404, "The resting rule only holds still, so there is no code to show."
+            )
+        return {"files": code_files(brain["path"], robot)}
+
+    @app.get("/api/brain/{id:path}")
+    def get_brain(id: str):
+        brain, robot = find_brain(id, session.stage["robot"])
+        origin = {"walker": "app", "stand": "app"}.get(id) or (
+            "file" if id.startswith("file:") else "here"
+        )
+        if "/" in id and jobs.is_example(id.partition("/")[0]):
+            origin = "example"
+        about = {"id": id, "label": brain["label"], "origin": origin}
+        return brain_facts(brain["path"], robot) | about
+
+    # Practising by trial and error, for brains made of blocks
+
+    @app.get("/api/tune")
+    def get_tuning():
+        return tuning.state()
+
+    @app.post("/api/tune", status_code=202)
+    def start_tuning(design: dict, tries: int = 40, seed: int = 0):
+        clean = _with_sensors(design)
+        if clean["kind"] != "blocks":
+            raise HTTPException(422, "Only a brain made of nodes can practise by itself.")
+        design_code(clean)
+        try:
+            tuning.start(clean, max(1, min(200, tries)), max(0, seed))
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from None
+
+    @app.delete("/api/tune", status_code=204)
+    def stop_tuning():
+        tuning.stop()
+
+    # The app itself
+
+    @app.get("/api/progress")
+    def get_progress() -> dict[str, Any]:
+        try:
+            found = json.loads(PROGRESS.read_text("utf8"))
+        except (OSError, ValueError):
+            return {}
+        return found if isinstance(found, dict) else {}
+
+    @app.put("/api/progress", status_code=204)
+    def put_progress(progress: dict[str, Any]):
+        if len(json.dumps(progress)) > 50_000:
+            raise HTTPException(413, "That is too much to remember.")
+        write_json(PROGRESS, progress)
+
+    @app.get("/api/about")
+    def get_about():
+        """What a problem report needs. It holds nothing about you."""
+        return {
+            "version": importlib.metadata.version("robotlab"),
+            "windows_app": pack.app is not None,
+            "system": platform.platform(),
+            "python": platform.python_version(),
+            "graphics_card": gpu_name(),
+            "packages": {p: importlib.metadata.version(p) for p in ("mujoco", "torch", "numpy")},
+        }
+
+    @app.post("/api/folder", status_code=204)
+    def show_folder():
+        """Open the folder with your brains, worlds and training runs."""
+        open_folder(Path.cwd())
 
     @app.post("/api/import", status_code=201)
     async def import_brain(request: Request, name: str):
@@ -510,7 +663,7 @@ def create_app(
 
     @app.get("/api/computer")
     def get_computer():
-        return {"problems": training_problems()}
+        return {"problems": training_problems(), "can_train": gpu_name() is not None}
 
     @app.get("/api/training-parts")
     def get_training_parts():
@@ -633,6 +786,13 @@ def create_app(
         (designs.REWARDS / f"{name}.py").write_text(value["text"], encoding="utf8")
         return {"problem": problem}
 
+    @app.post("/api/lab/judge")
+    def judge_reward(reward: dict):
+        """What this reward would teach: the points a few behaviours earn."""
+        value = {"name": str(reward.get("name") or "reward"), "text": str(reward.get("text", ""))}
+        found, problem = try_out("judge", value | {"robot": session.stage["robot"]}, seconds=60)
+        return {"problem": problem} | (found or {})
+
     def run_action(action, run: str):
         try:
             return action(run)
@@ -644,6 +804,10 @@ def create_app(
     @app.get("/api/runs/{run}")
     def get_run(run: str):
         return run_action(jobs.detail, run)
+
+    @app.delete("/api/runs/{run}", status_code=204)
+    def delete_run(run: str):
+        run_action(jobs.delete, run)
 
     @app.post("/api/runs/{run}/pause", status_code=202)
     def pause_run(run: str):

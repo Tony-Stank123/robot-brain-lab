@@ -4,7 +4,6 @@
 watch.py is run before it is handed over, and train.py builds the same settings as the app (see the tests).
 """
 
-import json
 import shutil
 import tempfile
 import zipfile
@@ -21,6 +20,7 @@ from .physics import differences
 from .robots import load_robot
 from .robots.base import PREFIX, Robot
 from .runs import (
+    EXAMPLES,
     GOALS,
     STEPS_PER_ROUND,
     TrainConfig,
@@ -280,7 +280,7 @@ ABOUT = {
     "train.py": "How it learned. The settings are the points it earned, and the rest starts the learning method.",
     "brain.py": "How it decides, 50 times a second.",
     "watch.py": "The loop around the brain: measure, decide, move the motors. It opens MuJoCo's own viewer.",
-    "instinct.py": "The rules you built. Your blocks become exactly this code.",
+    "instinct.py": "The rules you built. Your nodes become exactly this code.",
 }
 ORDER = ("instinct.py", "train.py", "brain.py", "watch.py")
 
@@ -418,6 +418,7 @@ def make_project(
         results = folder / "results"
         results.mkdir()
         run = run_of(path)
+        given = path == machine.pretrained_path or bool(run and run.parent == EXAMPLES)
         tests = read_rows(run / "tests.jsonl") if run else []
         if run:
             for file in ("config.json", "manifest.json"):
@@ -447,7 +448,7 @@ def make_project(
             )
         (folder / ".gitignore").write_text("__pycache__/\nlogs/\n.venv/\n", encoding="utf8")
         (folder / "README.md").write_text(
-            _readme(title, machine, about, config, tests, torture, checked, bool(picture)),
+            _readme(title, machine, about, config, tests, torture, checked, bool(picture), given),
             encoding="utf8",
         )
         for cache in folder.rglob("__pycache__"):
@@ -511,7 +512,7 @@ def learning_chart(tests: list[dict[str, Any]]) -> str:
     return "\n".join([*parts, "</svg>\n"])
 
 
-def _readme(title, machine, about, config, tests, torture, checked, picture) -> str:
+def _readme(title, machine, about, config, tests, torture, checked, picture, given) -> str:
     trained = config is not None
     verb = {"legs": "walk", "wheels": "drive", "rotors": "fly"}[machine.kind]
     text = [f"# {escape(title)}", ""]
@@ -523,6 +524,8 @@ def _readme(title, machine, about, config, tests, torture, checked, picture) -> 
         intro = f"A neural network that taught itself to {verb} by trial and error, in a simulated {machine.name}."
     else:
         intro = f"A hand-made controller for a simulated {machine.name}. Nothing here was learned by a network."
+    if given:
+        intro += f" This brain came with {MADE_WITH}, already trained. I didn't train it myself."
     text += [intro, "", "## Results", "", "| Test | Result |", "|---|---|"]
     if tests:
         t = tests[-1]
@@ -616,12 +619,3 @@ def _readme(title, machine, about, config, tests, torture, checked, picture) -> 
         "",
     ]
     return "\n".join(text)
-
-
-def describe(torture_file: Path, key: str) -> dict[str, Any] | None:
-    """An earlier torture test of this brain, if there is one."""
-    try:
-        found = json.loads(torture_file.read_text("utf8")).get(key)
-    except (OSError, ValueError):
-        return None
-    return found if found and "score" in found else None

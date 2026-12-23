@@ -1,6 +1,7 @@
 import dataclasses
 import importlib.util
 import json
+import shutil
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
@@ -8,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from robotlab.jobs import EXAMPLES
 from robotlab.project import code_files, learning_chart, make_project, needs_the_app, training_code
 from robotlab.robots import load_robot
 from robotlab.runs import TrainConfig
@@ -106,3 +108,17 @@ def test_the_chart_is_a_picture_of_the_tests():
     dots = [e for e in picture.iter() if e.tag.endswith("circle")]
     assert len(dots) == 2 and json.dumps(dots[1].attrib)
     assert dots[0].attrib["fill"] == "#ffffff" != dots[1].attrib["fill"]
+
+
+def test_a_brain_that_came_with_the_app_is_not_passed_off_as_yours(tmp_path):
+    def readme(brain: Path) -> str:
+        make_project(brain, "unitree_go1", tmp_path / "a.zip")
+        with zipfile.ZipFile(tmp_path / "a.zip") as z:
+            return z.read("my-robot-brain/README.md").decode()
+
+    shutil.copytree(EXAMPLES / "example-walk", tmp_path / "mine")
+    brain = max((EXAMPLES / "example-walk/checkpoints").glob("*.pt"))
+    words = "came with Robot Brain Lab"
+    assert words in readme(brain)
+    assert words in readme(load_robot("unitree_go1").pretrained_path)
+    assert words not in readme(tmp_path / "mine/checkpoints" / brain.name)

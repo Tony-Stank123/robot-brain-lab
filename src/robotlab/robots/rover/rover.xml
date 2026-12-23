@@ -4,20 +4,60 @@
   <default>
     <default class="wheel">
       <joint axis="0 1 0" damping="0.01" armature="0.002"/>
-      <geom type="cylinder" size="0.08 0.025" zaxis="0 1 0" mass="0.35" rgba="0.15 0.2 0.3 1" group="1"
+      <geom type="cylinder" size="0.08 0.025" zaxis="0 1 0" mass="0.35" rgba="0.16 0.17 0.19 1" group="1"
             friction="0.9 0.005 0.0001" condim="3" priority="1"/>
+    </default>
+    <!-- Everything called look_ is only for the eye. Sites have no weight and touch nothing. -->
+    <default class="look"><site group="1" type="box" rgba="0.16 0.17 0.19 1"/>
+      <default class="hub"><site type="cylinder" size="0.047 0.0262" zaxis="0 1 0" rgba="0.86 0.88 0.9 1"/></default>
+      <default class="spoke"><site type="box"/></default>
+      <default class="lens"><site type="cylinder" size="0.011 0.003" zaxis="1 0 0"/></default>
     </default>
   </default>
   <worldbody>
     <body name="body" pos="0 0 0.12">
       <freejoint name="root"/>
-      <geom name="hull" type="box" size="0.2 0.12 0.045" mass="4.4" rgba="0.96 0.92 0.83 1" group="1"/>
-      <geom name="mast" type="cylinder" size="0.012 0.06" pos="0.1 0 0.1" mass="0.1" rgba="0.15 0.2 0.3 1" group="1"/>
-      <geom name="eye" type="box" size="0.02 0.045 0.018" pos="0.1 0 0.17" mass="0.1" rgba="0.97 0.72 0.2 1" group="1"/>
-      <body name="wheel_FR" pos="0.15 -0.16 -0.04"><joint name="wheel_FR" class="wheel"/><geom name="tyre_FR" class="wheel"/></body>
-      <body name="wheel_FL" pos="0.15 0.16 -0.04"><joint name="wheel_FL" class="wheel"/><geom name="tyre_FL" class="wheel"/></body>
-      <body name="wheel_RR" pos="-0.15 -0.16 -0.04"><joint name="wheel_RR" class="wheel"/><geom name="tyre_RR" class="wheel"/></body>
-      <body name="wheel_RL" pos="-0.15 0.16 -0.04"><joint name="wheel_RL" class="wheel"/><geom name="tyre_RL" class="wheel"/></body>
+      <geom name="hull" type="box" size="0.2 0.12 0.045" mass="4.4" rgba="0.86 0.88 0.9 1" group="1"/>
+      <geom name="mast" type="cylinder" size="0.012 0.06" pos="0.1 0 0.1" mass="0.1" rgba="0.16 0.17 0.19 1" group="1"/>
+      <geom name="eye" type="box" size="0.02 0.045 0.018" pos="0.1 0 0.17" mass="0.1" rgba="0.2 0.55 0.93 1" group="1"/>
+      <site name="look_deck" class="look" size="0.115 0.082 0.004" pos="-0.045 0 0.046"/>
+      <site name="look_foot" class="look" type="cylinder" size="0.026 0.005" pos="0.1 0 0.048"/>
+      <site name="look_bumper" class="look" size="0.008 0.1 0.014" pos="0.203 0 -0.016"/>
+      <site name="look_tail" class="look" size="0.006 0.07 0.012" pos="-0.202 0 0"/>
+      <site name="look_line_r" class="look" size="0.12 0.002 0.005" pos="0 -0.1195 0.018" rgba="0.2 0.55 0.93 1"/>
+      <site name="look_line_l" class="look" size="0.12 0.002 0.005" pos="0 0.1195 0.018" rgba="0.2 0.55 0.93 1"/>
+      <site name="look_lamp_r" class="lens" pos="0.2 -0.08 0.02" rgba="0.98 0.97 0.93 1"/>
+      <site name="look_lamp_l" class="lens" pos="0.2 0.08 0.02" rgba="0.98 0.97 0.93 1"/>
+      <site name="look_lens_r" class="lens" pos="0.12 -0.022 0.17"/>
+      <site name="look_lens_l" class="lens" pos="0.12 0.022 0.17"/>
+      <body name="wheel_FR" pos="0.15 -0.16 -0.04">
+        <joint name="wheel_FR" class="wheel"/>
+        <geom name="tyre_FR" class="wheel"/>
+        <site name="look_hub_FR" class="hub"/>
+        <site name="look_spoke_FR" class="spoke" size="0.038 0.0268 0.0045"/>
+        <site name="look_spoke2_FR" class="spoke" size="0.0045 0.0268 0.038"/>
+      </body>
+      <body name="wheel_FL" pos="0.15 0.16 -0.04">
+        <joint name="wheel_FL" class="wheel"/>
+        <geom name="tyre_FL" class="wheel"/>
+        <site name="look_hub_FL" class="hub"/>
+        <site name="look_spoke_FL" class="spoke" size="0.038 0.0268 0.0045"/>
+        <site name="look_spoke2_FL" class="spoke" size="0.0045 0.0268 0.038"/>
+      </body>
+      <body name="wheel_RR" pos="-0.15 -0.16 -0.04">
+        <joint name="wheel_RR" class="wheel"/>
+        <geom name="tyre_RR" class="wheel"/>
+        <site name="look_hub_RR" class="hub"/>
+        <site name="look_spoke_RR" class="spoke" size="0.038 0.0268 0.0045"/>
+        <site name="look_spoke2_RR" class="spoke" size="0.0045 0.0268 0.038"/>
+      </body>
+      <body name="wheel_RL" pos="-0.15 0.16 -0.04">
+        <joint name="wheel_RL" class="wheel"/>
+        <geom name="tyre_RL" class="wheel"/>
+        <site name="look_hub_RL" class="hub"/>
+        <site name="look_spoke_RL" class="spoke" size="0.038 0.0268 0.0045"/>
+        <site name="look_spoke2_RL" class="spoke" size="0.0045 0.0268 0.038"/>
+      </body>
     </body>
   </worldbody>
   <actuator>

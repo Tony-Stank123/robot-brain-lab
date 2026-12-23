@@ -1,10 +1,18 @@
+import io
 import json
+import shutil
+import threading
+import time
+import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from robotlab import designs, server
+from robotlab.blocks import starter
+from robotlab.jobs import EXAMPLES
+from robotlab.play import PlaySession
 from robotlab.server import create_app
 from robotlab.view import unpack_frame
 
@@ -32,6 +40,14 @@ def client(app):
 
 def test_page_opens(client):
     assert "Robot Brain Lab" in client.get("/").text
+
+
+def test_the_licences_of_the_page_can_be_read(tmp_path):
+    (tmp_path / "NOTICES.txt").write_text("three 0.188.0 – MIT", encoding="utf8")
+    with TestClient(create_app(port=8000, web_dir=tmp_path), base_url=BASE) as c:
+        answer = c.get("/NOTICES.txt")
+        assert answer.status_code == 200 and answer.text == "three 0.188.0 – MIT"
+        assert answer.headers["content-type"].startswith("text/plain")
 
 
 def test_scene_and_mesh(client):
@@ -155,7 +171,7 @@ def test_training_with_bad_settings_is_explained(client):
 
 
 def test_runs_list_and_missing_run(client):
-    assert client.get("/api/runs").json() == []
+    assert [r["id"] for r in client.get("/api/runs").json()] == ["example-walk"]
     assert client.get("/api/runs/nope").status_code == 404
     assert client.post("/api/runs/nope/continue").status_code == 404
 
@@ -346,3 +362,177 @@ def test_rewards_are_tried_out_when_saved(client):
     good = client.get("/api/lab/rewards/stay level").json()
     assert client.put("/api/lab/rewards/mine", json=good).json() == {"problem": None}
     assert client.get("/api/lab/studies").json() == []
+
+
+def test_every_brain_can_be_read_as_code(client):
+    files = client.get("/api/program/walker").json()["files"]
+    assert [f["name"] for f in files] == ["train.py", "brain.py", "watch.py"]
+    assert all(f["about"] and f["text"] for f in files)
+    assert client.get("/api/program/stand").status_code == 404
+    assert client.get("/api/program/design:nobody").status_code == 404
+
+
+def test_a_brain_is_described_without_running_it(client):
+    about = client.get("/api/brain/walker").json()
+    assert about["kind"] == "network" and about["layers"] == [48, 512, 256, 128, 12]
+    assert about["numbers"] == 190_860 and about["steps"] == 30_081_024
+    assert ["What you ask for", 3] in about["senses"]
+    assert client.get("/api/brain/stand").json()["kind"] == "rest"
+
+
+def test_a_project_can_be_downloaded_with_a_picture(client):
+    picture = b"\xff\xd8\xff" + b"0" * 100
+    answer = client.post("/api/project/walker?title=My dog", content=picture)
+    assert answer.status_code == 200, answer.text
+    assert 'filename="My-dog.zip"' in answer.headers["content-disposition"]
+    files = zipfile.ZipFile(io.BytesIO(answer.content))
+    names = {n.split("/", 1)[1] for n in files.namelist()}
+    assert {"README.md", "brain.py", "train.py", "picture.jpg", "robot/robot.xml"} <= names
+    readme = files.read("my-dog/README.md").decode()
+    assert readme.startswith("# My dog") and "picture.jpg" in readme
+    assert client.post("/api/project/walker", content=b"<script>").status_code == 422
+
+
+def test_a_drawing_can_practise_by_itself(client):
+    editor = client.get("/api/editor").json()
+    design = {"name": "x", "robot": "unitree_go1", "kind": "blocks", "blocks": editor["starter"]}
+    assert client.get("/api/tune").json()["state"] == "idle"
+    assert client.post("/api/tune?tries=2", json=design).status_code == 202
+    assert client.post("/api/tune?tries=2", json=design).status_code == 409  # one at a time
+    for _ in range(400):
+        now = client.get("/api/tune").json()
+        if now["state"] != "running":
+            break
+        time.sleep(0.1)
+    assert now["state"] == "done" and len(now["tries"]) == 3 and now["blocks"]["nodes"]
+    code = {"name": "x", "robot": "unitree_go1", "kind": "code", "code": "def act(s, m): return []"}
+    assert client.post("/api/tune", json=code).status_code == 422
+    assert client.delete("/api/tune").status_code == 204
+
+
+def test_a_reward_can_be_judged(client):
+    text = "WEIGHT = 1.0\n\ndef reward(world):\n    return -world.body_velocity[:, 0].abs()\n"
+    verdict = client.post("/api/lab/judge", json={"name": "still", "text": text}).json()
+    assert verdict["problem"] is None and verdict["good"] is False and len(verdict["rows"]) == 5
+    broken = client.post("/api/lab/judge", json={"name": "still", "text": "x"}).json()
+    assert broken["problem"]
+
+
+def test_progress_is_kept_in_a_file(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "PROGRESS", tmp_path / "progress.json")
+    assert client.get("/api/progress").json() == {}
+    assert client.put("/api/progress", json={"done": ["steer"]}).status_code == 204
+    assert client.get("/api/progress").json() == {"done": ["steer"]}
+    assert client.put("/api/progress", json={"x": "y" * 100_000}).status_code == 413
+    (tmp_path / "progress.json").write_text("{broken")
+    assert client.get("/api/progress").json() == {}
+
+
+def test_about_says_what_is_installed(client, monkeypatch):
+    about = client.get("/api/about").json()
+    assert about["version"] and about["packages"]["mujoco"] == "3.11.0"
+    opened = []
+    monkeypatch.setattr(server, "open_folder", opened.append)
+    assert client.post("/api/folder").status_code == 204 and len(opened) == 1
+
+
+def test_an_example_run_comes_with_the_app(client):
+    runs = client.get("/api/runs").json()
+    assert runs[-1]["id"] == "example-walk" and runs[-1]["example"]
+    assert client.delete("/api/runs/example-walk").status_code == 409
+    assert client.delete("/api/runs/nothing").status_code == 404
+
+
+def test_a_computer_without_an_nvidia_card_is_told_apart(client, monkeypatch):
+    monkeypatch.setattr("robotlab.server.training_problems", lambda: ["No card."])
+    monkeypatch.setattr("robotlab.server.gpu_name", lambda: None)
+    assert client.get("/api/computer").json() == {"problems": ["No card."], "can_train": False}
+    monkeypatch.setattr("robotlab.server.gpu_name", lambda: "Some card")
+    assert client.get("/api/computer").json()["can_train"] is True
+
+
+def test_the_example_run_is_not_called_yours(client):
+    assert not any(b["id"].startswith("example-") for b in client.get("/api/brains").json())
+    with connect(client) as ws:
+        ws.send_text('{"brain": "example-walk/5013504"}')
+        brain = {}
+        for _ in range(400):
+            message = ws.receive()
+            brain = (
+                (json.loads(message["text"]).get("brain") or {}) if message.get("text") else brain
+            )
+            if brain.get("id", "").startswith("example-"):
+                break
+    assert brain["label"] == "Example, 5.0 million steps"
+
+
+def test_a_torture_score_says_when_the_brain_has_changed_since(tmp_path, monkeypatch):
+    """Or someone would believe that their newest numbers earned an old score."""
+    monkeypatch.setattr(designs, "BRAINS", tmp_path / "brains")
+    drawing = starter("unitree_go1")
+    design = {"name": "Tested", "robot": "unitree_go1", "kind": "blocks", "blocks": drawing}
+    designs.save_design(design, designs.BRAINS)
+    tested = {"score": 35, "groups": []}
+    (tmp_path / "torture.json").write_text(json.dumps({"unitree_go1:design:Tested": tested}))
+    (tmp_path / "index.html").write_text("<title>Robot Brain Lab</title>")
+    app = create_app(port=8000, web_dir=tmp_path, runs_dir=tmp_path)
+    with TestClient(app, base_url=BASE) as client:
+        client.get("/")
+
+        def result():
+            results = client.get("/api/torture").json()["results"]
+            return results.get("unitree_go1:design:Tested")
+
+        drawing["nodes"][0]["x"] = 999  # moved on the canvas, which changes nothing it does
+        client.put("/api/designs/Tested", json=design)
+        assert result() == tested
+
+        trot = next(n for n in drawing["nodes"] if n["kind"] == "trot")
+        trot["settings"] = trot.get("settings", {}) | {"speed": 2.5}
+        assert client.put("/api/designs/Tested", json=design).json() == {"problem": None}
+        assert result() == tested | {"changed": True}
+
+        client.delete("/api/designs/Tested")
+        assert result() is None
+
+
+def test_a_brain_says_where_it_was_trained(tmp_path, monkeypatch):
+    monkeypatch.setattr(designs, "BRAINS", tmp_path / "brains")
+    shutil.copytree(EXAMPLES / "example-walk", tmp_path / "runs/mine")
+    app = create_app(port=8000, web_dir=tmp_path, runs_dir=tmp_path / "runs")
+    (tmp_path / "index.html").write_text("<title>Robot Brain Lab</title>")
+    with TestClient(app, base_url=BASE) as client:
+        client.get("/")
+        client.post("/api/import?name=friend", content=client.get("/api/export/walker").content)
+        places = {
+            "walker": "app",
+            "example-walk/5013504": "example",
+            "mine/5013504": "here",
+            "file:friend": "file",
+        }
+        assert {id: client.get(f"/api/brain/{id}").json()["origin"] for id in places} == places
+
+
+def test_the_simulation_can_start_before_the_page(tmp_path):
+    """Loading takes seconds, so the app starts the robot first and the rest at the same time."""
+    session = PlaySession("unitree_go1")
+    session.start()
+    early = session.process
+    app = create_app(port=8000, web_dir=tmp_path, runs_dir=tmp_path, session=session)
+    with TestClient(app, base_url=BASE):
+        assert session.process is early
+    assert not early.is_alive()
+
+
+def test_closing_the_app_ends_an_export_that_is_still_running(tmp_path):
+    with TestClient(create_app(port=8000, web_dir=tmp_path), base_url=BASE) as c:
+        c.get("/")
+        export = threading.Thread(target=c.get, args=["/api/deploy/walker"])
+        export.start()
+        time.sleep(1.5)  # the other program has started, but can't have finished
+        closing = time.monotonic()
+    # Python itself waits for every one of these before the program ends
+    for thread in threading.enumerate():
+        if thread is not threading.current_thread() and not thread.daemon:
+            thread.join(20)
+    assert time.monotonic() - closing < 3

@@ -9,9 +9,13 @@ runs/
 /sensors/
 /rewards/
 /worlds/
+/progress.json
 *.pt
 .env
 .claude/
 
 # The pre-trained brain that ships with the app
 !src/robotlab/robots/*/brains/*.pt
+# The example training run that ships with the app
+!src/robotlab/examples/runs/
+!src/robotlab/examples/runs/*/checkpoints/*.pt

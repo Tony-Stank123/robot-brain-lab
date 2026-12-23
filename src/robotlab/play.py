@@ -13,6 +13,8 @@ from .robots import load_robot
 
 COMMANDS = ("pause", "resume", "restart", "heal")
 GET_UP_AFTER = 2.0  # seconds on the ground before starting again
+LYING = 0.45  # a machine with legs is on its belly below this share of its standing height
+LYING_FOR = 1.0  # seconds it may take to get up again before that counts as a fall
 STATUS_EVERY = 5  # frames between status messages: 10 per second
 SILENCE = 12.0  # seconds without news before we decide the simulation hangs
 _STARTING = {
@@ -31,25 +33,36 @@ class Player:
 
     def __init__(self, sim, brain: dict):
         self.sim, self.brain = sim, brain
-        self.speed = self.down_for = 0.0
+        self.speed = self.turning = self.down_for = self.low_for = 0.0
+        self.samples: list[list[float]] = []  # every step since the last status, for the charts
 
     def step(self) -> None:
         sim = self.sim
         sim.step()
+        s = sim.status()
         self.speed += (sim.body_velocity()[0] - self.speed) * 0.04
-        self.down_for = self.down_for + sim.decision_seconds if sim.status().fallen else 0.0
+        self.turning += (sim.data.qvel[5] - self.turning) * 0.04
+        feet = sum(1 << i for i, down in enumerate(s.feet_down) if down)
+        now = s.time, self.speed, self.turning, s.height
+        self.samples.append([*(round(float(v), 3) for v in now), feet])
+        low = sim.robot.kind == "legs" and s.height < LYING * sim.robot.standing_height
+        self.low_for = self.low_for + sim.decision_seconds if low else 0.0
+        self.down_for = self.down_for + sim.decision_seconds if self.down(s) else 0.0
         if self.down_for > GET_UP_AFTER:
             self.restart()
 
+    def down(self, status) -> bool:
+        return status.fallen or self.low_for > LYING_FOR
+
     def restart(self) -> None:
         self.sim.reset()
-        self.speed = self.down_for = 0.0
+        self.speed = self.turning = self.down_for = self.low_for = 0.0
 
     def describe(self) -> dict:
         sim, s, name = self.sim, self.sim.status(), self.sim.robot.name
         forward, sideways, turn = sim.command
         can_steer, kind = self.brain["steers"], sim.robot.kind
-        if s.fallen:
+        if self.down(s):
             state = "fallen"
             message = f"{name} has crashed" if sim.robot.flies else f"{name} has fallen over"
         elif (forward or sideways) and can_steer and abs(self.speed) > 0.1:
@@ -62,6 +75,7 @@ class Player:
             state, message = "standing", f"{name} is standing"
         else:
             state, message = "moving", f"{name} is finding its balance"
+        samples, self.samples = self.samples, []
         return {
             "state": state,
             "message": message,
@@ -70,6 +84,8 @@ class Player:
             "tilt_degrees": s.tilt_degrees,
             "feet_down": list(s.feet_down),
             "walking_speed": self.speed,  # forward m/s, averaged over about half a second
+            "turning": self.turning,  # rad/s, averaged the same way
+            "samples": samples,  # time, speed, turning, height, and one bit for each foot that is down
             "brain": self.brain,
         }
 
@@ -96,7 +112,7 @@ def _run(stage: dict, pipe: Connection) -> None:
         command, weak, grip, load, slope = (0.0, 0.0, 0.0), {}, world.grip, 0.0, 0.0
         paused, seq, speed, problem = False, 0, 1.0, stage.get("problem")
         due = mark = last_sent = time.perf_counter()
-        mark_time = 0.0
+        done = 0.0  # simulated seconds since `mark`. The clock itself goes back after a fall
 
         def send(with_status: bool) -> None:
             nonlocal last_sent
@@ -185,17 +201,18 @@ def _run(stage: dict, pipe: Connection) -> None:
                 else:
                     paused = name == "pause"
                 due = mark = time.perf_counter()
-                mark_time = players[0].sim.data.time
+                done = 0.0
             if not paused:
                 for p in players:
                     p.step()
+                done += players[0].sim.decision_seconds
             lead = players[0].sim
             if changed or not paused:
                 seq += 1
                 now = time.perf_counter()
                 if now - mark >= 1:
-                    speed = max(0.0, (lead.data.time - mark_time) / (now - mark))
-                    mark, mark_time = now, lead.data.time
+                    speed = done / (now - mark)
+                    mark, done = now, 0.0
                 send(changed or seq % STATUS_EVERY == 0)
             elif time.perf_counter() - last_sent > 1:
                 send(True)  # show that we are still alive
@@ -242,6 +259,8 @@ class PlaySession:
         self._works = dict(self.stage)  # the last setup that was seen running
 
     def start(self) -> None:
+        if self.process:
+            return
         self._launch()
         threading.Thread(target=self._watch, daemon=True).start()
 

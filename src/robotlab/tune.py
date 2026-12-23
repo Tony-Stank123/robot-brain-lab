@@ -53,7 +53,7 @@ def score(design: dict[str, Any]) -> float:
         wrong += abs(np.mean(turns[first:]) - order[2]) / 0.8
         # Below 0 is allowed, or everything that is far off would look equally bad
         total += (len(speeds) / steps) * (1 - wrong)
-    return round(100 * total / len(ORDERS), 1)
+    return round(float(100 * total / len(ORDERS)), 1)
 
 
 def tune(
@@ -62,7 +62,7 @@ def tune(
     """Report every try as it happens: {"score", "kept"}, and the whole drawing when it was kept."""
     rng, numbers = np.random.default_rng(seed), numbers_of(design["blocks"])
     if not numbers:
-        raise ValueError("There are no numbers to change. Add a block such as Trot or Multiply.")
+        raise ValueError("There are no numbers to change. Add a node such as Trot or Multiply.")
     best, size = copy.deepcopy(design), 0.3
     top = score(best)
     tell({"score": top, "kept": True, "blocks": best["blocks"]})
@@ -77,7 +77,7 @@ def tune(
             points = score(new)
         except ValueError:
             points = -100.0  # such as a Limit block whose lowest is above its highest
-        kept = points > top
+        kept = bool(points > top)
         if kept:
             best, top = new, points
         # Search further away after a success, and closer by after failures

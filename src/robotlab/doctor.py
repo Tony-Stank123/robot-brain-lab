@@ -6,6 +6,8 @@ import subprocess
 GPU_MB_NEEDED = 2300  # measured with 4096 robots, plus a little room
 RAM_MB_NEEDED = 3000
 
+_known: str | None = None  # the card's name. It stays the same, and every question wakes the card
+
 
 def find_problems(gpu: str | None, gpu_free_mb: int | None, ram_free_mb: int | None) -> list[str]:
     problems = []
@@ -25,6 +27,7 @@ def find_problems(gpu: str | None, gpu_free_mb: int | None, ram_free_mb: int | N
 
 
 def _gpu() -> tuple[str | None, int | None]:
+    global _known
     try:
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
         out = subprocess.run(
@@ -36,9 +39,14 @@ def _gpu() -> tuple[str | None, int | None]:
             creationflags=flags,
         ).stdout.splitlines()[0]
         name, free = out.rsplit(",", 1)
-        return name.strip(), int(free)
+        _known = name.strip()
+        return _known, int(free)
     except (OSError, subprocess.SubprocessError, IndexError, ValueError):
         return None, None
+
+
+def gpu_name() -> str | None:
+    return _known or _gpu()[0]
 
 
 def driver_version() -> int | None:

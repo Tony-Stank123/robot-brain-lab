@@ -1,6 +1,7 @@
 /** The Windows app leaves out the big parts that only training needs. This fetches them, once. */
 import { useState } from "react";
 import { ask, usePolled } from "./api";
+import { Button, Notice } from "./ui";
 
 interface Parts {
   state: "there" | "missing" | "working" | "ready" | "failed";
@@ -25,49 +26,39 @@ export function TrainingParts({ parts }: { parts: Parts }) {
       await ask(path, {});
     } catch (e) {
       setProblem((e as Error).message);
-      setAsked(false);
     }
+    setAsked(false);
   };
+  const loading = parts.note === "Downloading";
   if (parts.state === "working")
     return (
-      <div role="status">
-        <h3>Getting the training parts</h3>
-        <progress max={1} value={parts.note === "Downloading" ? parts.share : undefined} />
-        <p className="soft">
-          {parts.note}
-          {parts.note === "Downloading" && `, ${Math.floor(parts.share * 100)}% of ${parts.download_gb} GB`}. You can use
-          the rest of the app meanwhile, but keep it open.
+      <div className="working">
+        <p role="status">
+          {loading ? "Downloading the training parts" : parts.note}
+          <span className="soft">{loading && `${(parts.share * parts.download_gb).toFixed(1)} of ${parts.download_gb} GB`}</span>
         </p>
+        <progress max={1} value={loading ? parts.share : undefined} aria-label="Download" />
+        <p className="small soft">You can use the rest of the app meanwhile. Keep it open.</p>
       </div>
     );
   if (parts.state === "ready")
     return (
       <>
         <p>The training parts are here. The app has to start again to use them.</p>
-        <div className="actions">
-          <button className="main" disabled={asked} onClick={() => void post("restart")}>
-            {asked ? "Starting again" : "Start again now"}
-          </button>
-        </div>
+        <Button className="primary" wide disabled={asked} onClick={() => void post("restart")}>
+          {asked ? "Starting again" : "Start again now"}
+        </Button>
       </>
     );
   return (
     <>
-      <h3>One download before your first training</h3>
-      <p className="soft">
-        Training runs on your NVIDIA graphics card and needs {parts.download_gb} GB of extra parts from PyTorch and NVIDIA.
-        They take up about {parts.disk_gb} GB. Everything else in the app works without them.
+      <Notice kind="bad">{problem || parts.problem}</Notice>
+      <Button className="primary" wide icon="arrow_download" disabled={asked} onClick={() => void post("training-parts")}>
+        {parts.state === "failed" ? "Try the download again" : `Download the training parts, ${parts.download_gb} GB`}
+      </Button>
+      <p className="small soft">
+        Needed once, before your first training. They come from PyTorch and NVIDIA and take up about {parts.disk_gb} GB.
       </p>
-      {(problem || parts.problem) && (
-        <p className="warning" role="alert">
-          {problem || parts.problem}
-        </p>
-      )}
-      <div className="actions">
-        <button className="main" onClick={() => void post("training-parts")}>
-          {parts.state === "failed" ? "Try again" : "Download the training parts"}
-        </button>
-      </div>
     </>
   );
 }

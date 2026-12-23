@@ -7,13 +7,16 @@ command line show up too, and nothing is lost if the app closes.
 import dataclasses
 import json
 import multiprocessing as mp
+import shutil
 import signal
 import threading
 from pathlib import Path
 from typing import Any
 
 from .pack import MISSING, can_train
+from .robots import load_robot
 from .runs import (
+    EXAMPLES,
     STEPS_PER_ROUND,
     ConfigError,
     TrainConfig,
@@ -79,6 +82,16 @@ class TrainingJobs:
         self._pausing = True
         self._pipe.send("pause")
 
+    def delete(self, name: str) -> None:
+        """Remove a run and all its brains for good."""
+        with self._busy:
+            run = self._folder(name)
+            if run.parent == EXAMPLES:
+                raise RuntimeError("The example comes with the app, so it stays.")
+            if self._state(run)[0] in ACTIVE:
+                raise RuntimeError("This run is still training. Pause it first.")
+            shutil.rmtree(run)
+
     def close(self) -> None:
         """Save any training before the app closes."""
         if self._alive():
@@ -112,15 +125,12 @@ class TrainingJobs:
 
     def _folder(self, name: str) -> Path:
         """Only names that really are in the list, so a made-up name can't reach other folders."""
-        if name in self._names():
-            return self.folder / name
-        raise KeyError(name)
+        return self._folders()[name]
 
-    def _names(self) -> list[str]:
-        if not self.folder.exists():
-            return []
-        found = [p.parent.name for p in self.folder.glob("*/config.json")]
-        return sorted(found, reverse=True)
+    def _folders(self) -> dict[str, Path]:
+        """Your own runs, newest first, and then the examples."""
+        own = sorted((p.parent for p in self.folder.glob("*/config.json")), reverse=True)
+        return {p.name: p for p in (*own, *EXAMPLES.iterdir())}
 
     def _state(self, run: Path) -> tuple[str, str]:
         status = json.loads((run / "status.json").read_text(encoding="utf8"))
@@ -134,7 +144,7 @@ class TrainingJobs:
 
     def list(self) -> list[dict[str, Any]]:
         runs = []
-        for name in self._names():
+        for name in self._folders():
             try:
                 d = self.detail(name)
             except (OSError, ValueError, KeyError, TypeError, ConfigError):
@@ -166,8 +176,12 @@ class TrainingJobs:
             int(p.stem.removeprefix("step_")) for p in (run / "checkpoints").glob("step_*.pt")
         )
         steps_done = progress[-1]["steps"] if progress else 0
+        example = run.parent == EXAMPLES
+        if example:  # its last brain is the pre-trained one, so there is no second copy of it
+            checkpoints.append(tests[-1]["steps"])
         return {
             "id": name,
+            "example": example,
             "name": config.name,
             "robot": config.robot,
             "seed": config.seed,
@@ -225,11 +239,18 @@ class TrainingJobs:
     def config(self, name: str) -> TrainConfig:
         return load_config(self._folder(name))
 
+    def is_example(self, name: str) -> bool:
+        """It came with the app, so nobody trained it here."""
+        return self._folder(name).parent == EXAMPLES
+
     def robot_of(self, name: str) -> str:
         return self.config(name).robot
 
     def brain_file(self, name: str, steps: int) -> Path:
-        path = self._folder(name) / "checkpoints" / f"step_{int(steps):010d}.pt"
+        run = self._folder(name)
+        path = run / "checkpoints" / f"step_{int(steps):010d}.pt"
+        if run.parent == EXAMPLES and steps == read_rows(run / "tests.jsonl")[-1]["steps"]:
+            return load_robot(self.robot_of(name)).pretrained_path
         if not path.exists():
             raise KeyError(steps)
         return path

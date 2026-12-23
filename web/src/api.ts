@@ -1,5 +1,6 @@
 /** Everything the page asks the engine for. */
 import { useEffect, useState } from "react";
+import type { Option } from "./ui";
 
 export interface Goal {
   name: string;
@@ -25,6 +26,7 @@ export interface Test {
 
 export interface RunSummary {
   id: string;
+  example: boolean; // comes with the app
   name: string;
   robot: string;
   seed: number;
@@ -78,10 +80,20 @@ export interface BrainChoice {
   label?: string;
   run?: string; // for brains trained here
   steps?: number;
+  made?: "blocks" | "code" | "file";
 }
 
-export const brainName = (b: BrainChoice) =>
-  b.label ?? `Trained ${runName(b.run!)}, ${(b.steps! / 1e6).toFixed(1)}M steps`;
+/** Brains as a list to choose from, in groups. `now` is added when it isn't in the list, such as an older one of a run. */
+export function brainOptions(brains: BrainChoice[] | null, now?: { id: string; label: string } | null): Option[] {
+  const found = (brains ?? []).map((b): Option => {
+    if (b.id === "walker") return { value: b.id, label: "Pre-trained brain", note: "comes with the app" };
+    if (b.id === "stand") return { value: b.id, label: "Resting rule", note: "only holds still" };
+    if (b.run) return { value: b.id, label: runName(b.run), note: `${(b.steps! / 1e6).toFixed(1)}M steps`, group: "Trained here" };
+    return { value: b.id, label: b.label!, group: b.made === "file" ? "Imported" : "Built here" };
+  });
+  if (now && brains && !found.some((o) => o.value === now.id)) found.push({ value: now.id, label: now.label, group: "On show" });
+  return found;
+}
 
 export const isActive = (state: RunSummary["state"]) => ["starting", "running", "pausing"].includes(state);
 
@@ -92,8 +104,8 @@ export async function ask<T>(path: string, body?: object, method?: Method): Prom
   try {
     response = await fetch(`/api/${path}`, {
       method: method ?? (body ? "POST" : "GET"),
-      headers: body && !(body instanceof File) ? { "Content-Type": "application/json" } : {},
-      body: body instanceof File ? body : body ? JSON.stringify(body) : undefined,
+      headers: body && !(body instanceof Blob) ? { "Content-Type": "application/json" } : {},
+      body: body instanceof Blob ? body : body ? JSON.stringify(body) : undefined,
       cache: "no-store",
     });
   } catch {
@@ -107,6 +119,17 @@ export async function ask<T>(path: string, body?: object, method?: Method): Prom
   }
   return answer as T;
 }
+
+/** Make a file on the other side, and hand it over with its name. */
+export async function fetchFile(path: string, body?: Blob | null): Promise<{ blob: Blob; name: string }> {
+  const answer = await fetch(`/api/${path}`, body === undefined ? {} : { method: "POST", body });
+  if (!answer.ok) throw new Error(((await answer.json()) as { detail?: string }).detail ?? "That didn't work. Try again.");
+  const name = /filename="(.+)"/.exec(answer.headers.get("Content-Disposition") ?? "")?.[1] ?? "robot.zip";
+  return { blob: await answer.blob(), name };
+}
+
+/** A brain's id as part of an address. */
+export const idPath = (id: string) => id.split("/").map(encodeURIComponent).join("/");
 
 /** Fetch now, then again every `seconds` for as long as `keepGoing` says so. */
 export function usePolled<T>(path: string | null, seconds: number, keepGoing: (value: T) => boolean) {
@@ -143,6 +166,7 @@ export function usePolled<T>(path: string | null, seconds: number, keepGoing: (v
 
 /** 2026-12-23_004345_walk_s1 becomes "23 Dec, 00:43". */
 export function runName(id: string): string {
+  if (id === "example-walk") return "Example: learning to walk";
   const m = /^(\d{4})-(\d\d)-(\d\d)_(\d\d)(\d\d)/.exec(id);
   if (!m) return id;
   const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));

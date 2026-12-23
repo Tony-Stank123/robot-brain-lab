@@ -80,7 +80,7 @@ def checked_design(design: Any) -> dict[str, Any]:
         elif clean["kind"] == "code":
             clean["code"] = str(design["code"])
         else:
-            raise ProgramError("A design is made of blocks or code.")
+            raise ProgramError("A design is made of nodes or code.")
     except (KeyError, TypeError, AttributeError) as e:
         raise ProgramError(f"This isn't a brain design: {e} is missing or wrong.") from None
     load_robot(clean["robot"])

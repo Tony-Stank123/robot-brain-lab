@@ -1,0 +1,14 @@
+{"steps": 98304, "suite": "walk-flat@1", "successes": 0, "trials": 10, "falls": 0, "speed": -0.008149063159715083, "problems": ["The front right foot hardly steps (0.0 per second).", "The front left foot hardly steps (0.0 per second).", "The rear right foot hardly steps (0.0 per second).", "The rear left foot hardly steps (0.0 per second)."], "passed": false}
+{"steps": 2555904, "suite": "walk-flat@1", "successes": 0, "trials": 10, "falls": 0, "speed": 0.0041046044407498875, "problems": ["The front right foot hardly steps (0.0 per second).", "The front left foot hardly steps (0.0 per second).", "The rear right foot hardly steps (0.0 per second).", "The rear left foot hardly steps (0.0 per second)."], "passed": false}
+{"steps": 5013504, "suite": "walk-flat@1", "successes": 0, "trials": 10, "falls": 0, "speed": 0.005331222437788718, "problems": ["The front right foot hardly steps (0.0 per second).", "The front left foot hardly steps (0.0 per second).", "The rear right foot hardly steps (0.0 per second).", "The rear left foot hardly steps (0.1 per second)."], "passed": false}
+{"steps": 7471104, "suite": "walk-flat@1", "successes": 0, "trials": 10, "falls": 0, "speed": 0.012619927309133475, "problems": ["The front right foot hardly steps (0.2 per second).", "The front left foot hardly steps (0.1 per second).", "The rear right foot hardly steps (0.2 per second).", "The rear left foot hardly steps (0.4 per second)."], "passed": false}
+{"steps": 9928704, "suite": "walk-flat@1", "successes": 6, "trials": 10, "falls": 0, "speed": 0.3143594544854527, "problems": [], "passed": false}
+{"steps": 12386304, "suite": "walk-flat@1", "successes": 10, "trials": 10, "falls": 0, "speed": 0.631160080941399, "problems": [], "passed": true}
+{"steps": 14843904, "suite": "walk-flat@1", "successes": 10, "trials": 10, "falls": 0, "speed": 0.5561502558244256, "problems": [], "passed": true}
+{"steps": 17301504, "suite": "walk-flat@1", "successes": 10, "trials": 10, "falls": 0, "speed": 0.5282740748495716, "problems": [], "passed": true}
+{"steps": 19759104, "suite": "walk-flat@1", "successes": 10, "trials": 10, "falls": 0, "speed": 0.4786324537275982, "problems": [], "passed": true}
+{"steps": 22216704, "suite": "walk-flat@1", "successes": 10, "trials": 10, "falls": 0, "speed": 0.47886548139888346, "problems": [], "passed": true}
+{"steps": 24674304, "suite": "walk-flat@1", "successes": 10, "trials": 10, "falls": 0, "speed": 0.4617287896801449, "problems": [], "passed": true}
+{"steps": 27131904, "suite": "walk-flat@1", "successes": 10, "trials": 10, "falls": 0, "speed": 0.49057266578626785, "problems": [], "passed": true}
+{"steps": 29589504, "suite": "walk-flat@1", "successes": 10, "trials": 10, "falls": 0, "speed": 0.4757917432639845, "problems": [], "passed": true}
+{"steps": 30081024, "suite": "walk-flat@1", "successes": 10, "trials": 10, "falls": 0, "speed": 0.48236104238229227, "problems": [], "passed": true}

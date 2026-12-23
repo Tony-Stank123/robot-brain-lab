@@ -1,0 +1,711 @@
+/* The window. Surfaces lie on a darker frame, with a gap between them instead of lines. */
+.app {
+  display: grid;
+  height: 100%;
+  grid-template-columns: var(--rail) minmax(0, 1fr) auto;
+  grid-template-rows: var(--bar) minmax(0, 1fr);
+  grid-template-areas:
+    "bar bar bar"
+    "rail main side";
+}
+.bar {
+  grid-area: bar;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: calc(8px + var(--window-buttons, 0px));
+  user-select: none;
+  app-region: drag; /* in the Windows app, this bar is also the window's title bar */
+}
+.bar > :not(.grow),
+dialog,
+[popover] {
+  app-region: no-drag;
+}
+.bar > .input {
+  width: auto;
+  min-width: 128px;
+  max-width: 260px;
+}
+.brand {
+  display: grid;
+  place-items: center;
+  width: var(--rail);
+  height: var(--bar);
+  color: var(--text);
+}
+.bar-actions {
+  display: flex;
+  gap: 2px;
+  margin-left: 6px;
+}
+.grow {
+  flex: 1;
+}
+.pill {
+  display: grid;
+  gap: 4px;
+  min-width: 132px;
+  padding: 4px 10px;
+  border-radius: var(--control);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.pill:hover {
+  background: var(--hover);
+}
+.pill progress {
+  height: 3px;
+}
+.rail {
+  grid-area: rail;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding-bottom: 8px;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+.rail > * {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  flex: none;
+  width: 60px;
+  height: 54px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--quick), color var(--quick);
+}
+.rail > *:hover {
+  color: var(--text);
+}
+.rail > [aria-current] {
+  background: var(--raised);
+  color: var(--text);
+}
+.rail > :last-child {
+  margin-top: auto;
+}
+@media (max-height: 560px) {
+  .rail > * {
+    height: 46px;
+  }
+}
+
+/* The live view and its instruments */
+.centre {
+  grid-area: main;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: var(--gap);
+  padding: 0 0 8px;
+  min-width: 0;
+  min-height: 0;
+}
+.stage {
+  position: relative;
+  min-height: 0;
+  border-radius: var(--radius);
+  background: var(--far);
+  overflow: hidden;
+  isolation: isolate;
+  container: stage / inline-size;
+}
+.view {
+  position: absolute;
+  inset: 0;
+}
+.view canvas {
+  display: block;
+  cursor: grab;
+}
+.view canvas:active {
+  cursor: grabbing;
+}
+.state {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  max-width: min(420px, 50%);
+  pointer-events: none;
+}
+.state > p:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 12px 0 11px;
+  border-radius: 9px;
+  background: var(--glass);
+  font-weight: 500;
+}
+.state > .small {
+  padding: 5px 11px;
+  border-radius: 9px;
+  background: var(--glass);
+}
+.state i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.state .walking i,
+.state .standing i {
+  background: var(--good);
+}
+.state .moving i,
+.state .paused i {
+  background: var(--warn);
+}
+.state .fallen i,
+.state .stopped i,
+.state .lost i {
+  background: var(--bad);
+}
+.state .notice {
+  pointer-events: auto;
+  background: var(--panel);
+}
+.tools {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  display: flex;
+  gap: 1px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--glass);
+}
+.tools .split {
+  width: 1px;
+  margin: 7px 4px;
+  background: var(--line);
+}
+.tools .button.square {
+  width: 30px;
+  min-height: 28px;
+}
+.recording {
+  min-height: 28px;
+  padding: 2px 9px;
+  background: var(--bad-wash);
+  box-shadow: none;
+  color: var(--bad);
+}
+.tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: 220px;
+  padding: 3px 9px 3px 4px;
+  border-radius: 6px;
+  background: var(--glass);
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.tag .button {
+  width: 22px;
+  min-height: 22px;
+  margin: -3px -7px -3px 2px;
+  vertical-align: middle;
+  pointer-events: auto;
+}
+.tag .icon {
+  width: 14px;
+  height: 14px;
+}
+.tag b {
+  display: inline-block;
+  min-width: 18px;
+  margin-right: 4px;
+  border-radius: 4px;
+  background: var(--chip-a);
+  color: var(--on-chip);
+  text-align: center;
+}
+.tag.b b {
+  background: var(--chip-b);
+}
+.axes {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 68px;
+  height: 68px;
+  overflow: visible;
+}
+.axes line {
+  stroke: var(--faint);
+  stroke-width: 1.5;
+}
+.axes g {
+  cursor: pointer;
+}
+.axes circle {
+  fill: var(--far);
+}
+.axes text {
+  fill: var(--soft);
+  font-size: 12px;
+  font-weight: 500;
+}
+.axes g:hover circle {
+  fill: var(--hover);
+}
+.axes g:hover text {
+  fill: var(--text);
+}
+
+.strip {
+  container-type: inline-size;
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.strip-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 22px;
+  height: 148px;
+  padding: 12px 18px 12px 12px;
+}
+.drive {
+  position: relative;
+  display: flex;
+  gap: 8px;
+}
+.pad {
+  position: relative;
+  width: 124px;
+  height: 124px;
+  border-radius: var(--control);
+  background:
+    linear-gradient(var(--line), var(--line)) 50% 0 / 1px 100% no-repeat,
+    linear-gradient(var(--line), var(--line)) 0 50% / 100% 1px no-repeat,
+    var(--field);
+  box-shadow: inset 0 0 0 1px var(--line);
+  cursor: grab;
+  touch-action: none;
+}
+.pad:active {
+  cursor: grabbing;
+}
+.pad:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.knob {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--text);
+  box-shadow: 0 0 0 4px var(--field), 0 2px 6px rgb(0 0 0 / 0.45);
+  translate: -50% -50%;
+  pointer-events: none;
+  transition: left 90ms linear, top 90ms linear;
+}
+:root[data-theme="light"] .knob {
+  background: var(--ink);
+}
+.pad:active .knob {
+  background: var(--s0);
+  transition: none;
+}
+.pad-note {
+  position: absolute;
+  inset: auto 0 7px;
+  color: var(--faint);
+  font-size: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+.drive .button {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+}
+.drive.off .pad {
+  cursor: default;
+}
+.drive.off .knob {
+  background: var(--press);
+}
+.lift input {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 20px;
+  height: 124px;
+}
+.lift input::-webkit-slider-runnable-track {
+  width: 4px;
+  height: auto;
+  background: linear-gradient(to top, var(--soft) var(--fill), var(--press) var(--fill));
+}
+.lift input::-webkit-slider-thumb {
+  margin: 0 0 0 -6px;
+}
+.scope {
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+.scope figcaption {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  min-width: 0;
+  color: var(--soft);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.scope figcaption b {
+  color: var(--text);
+  font-size: 14px;
+}
+.scope canvas {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.key {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: var(--s0);
+  vertical-align: 3px;
+}
+.key.asked {
+  height: 0;
+  border-top: 2px dashed var(--soft);
+  border-radius: 0;
+  background: none;
+}
+.numbers {
+  display: grid;
+  align-content: space-between;
+  min-width: 64px;
+}
+.numbers dt {
+  color: var(--soft);
+  font-size: 12.5px;
+}
+.numbers dd {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+@container (max-width: 860px) {
+  .numbers {
+    display: none;
+  }
+  .strip-row {
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+@container (max-width: 640px) {
+  .strip-row > .scope ~ .scope {
+    display: none;
+  }
+  .strip-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 14px;
+    padding-right: 12px;
+  }
+  .scope .asked {
+    display: none;
+  }
+}
+
+/* The panel */
+.edge {
+  grid-area: side;
+  justify-self: start;
+  z-index: 2;
+  width: 8px;
+  margin-left: 0;
+  cursor: col-resize;
+  touch-action: none;
+  outline-offset: -2px;
+}
+.edge:hover,
+.edge:active {
+  background: linear-gradient(var(--faint), var(--faint)) center / 2px 40px no-repeat;
+}
+.side {
+  grid-area: side;
+  min-width: 0;
+  min-height: 0;
+  margin: 0 8px 8px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow: hidden;
+  display: grid;
+}
+.panel {
+  display: grid;
+  align-content: start;
+  grid-auto-rows: max-content;
+  gap: 20px;
+  min-height: 0;
+  padding: 18px 20px 24px;
+}
+.panel > header:not(.back) {
+  display: grid;
+  gap: 6px;
+}
+.panel .back {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: -6px 0 -8px -8px;
+}
+
+/* Your lesson */
+.coach {
+  anchor-name: --lesson;
+  grid-area: main;
+  align-self: end;
+  justify-self: start;
+  z-index: 3;
+  display: grid;
+  gap: 6px;
+  width: 312px;
+  margin: 14px;
+  padding: 10px 14px 14px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--float);
+}
+.app:not(.build, .lab) > .coach {
+  margin-bottom: 178px;
+}
+.lab > .coach {
+  justify-self: end;
+}
+.coach header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: -8px;
+}
+.coach header a {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--soft);
+  text-decoration: none;
+  font-size: 12.5px;
+}
+.coach header a:hover {
+  color: var(--text);
+}
+.coach header .button.square {
+  width: 26px;
+  min-height: 26px;
+}
+.coach header .button + .button {
+  margin-left: -8px;
+}
+.coach-goal {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.coach-goal > b {
+  font-size: 16px;
+}
+.small-coach {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  max-width: 300px;
+  padding: 8px 14px 8px 10px;
+  border: 0;
+  color: var(--text);
+  font-weight: 500;
+  cursor: pointer;
+}
+.finished {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.finished .icon,
+.goals .done > .icon {
+  color: var(--good);
+}
+
+/* Build: the drawing takes the room, and the robot stays in sight beside it */
+.app.build {
+  grid-template-columns: var(--rail) minmax(0, 1fr) clamp(340px, 29vw, 460px);
+  grid-template-rows: var(--bar) minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-areas:
+    "bar bar bar"
+    "rail work main"
+    "rail work side";
+}
+.build > .centre {
+  padding-right: 8px;
+}
+.build > .side {
+  margin-left: 0;
+}
+.work {
+  grid-area: work;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: 0 8px 8px 0;
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow: hidden;
+  container: work / inline-size;
+}
+.app.lab {
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  grid-template-areas:
+    "bar bar"
+    "rail work";
+}
+.lab > .centre {
+  display: none;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+}
+.toolbar .segments label {
+  flex: none;
+}
+.toolbar .segments label > span {
+  padding-inline: 14px;
+}
+.toolbar .name {
+  flex: 0 1 190px;
+  width: 190px;
+}
+.fills {
+  flex: 1;
+  min-height: 0;
+}
+.work > .well {
+  margin: 0 8px 8px;
+}
+.work > .notice {
+  margin: 0 8px 8px;
+}
+.over {
+  position: absolute;
+  inset: 58px 16px auto 188px;
+  z-index: 5;
+}
+.over .notice {
+  background: color-mix(in srgb, var(--bad) 16%, var(--panel));
+}
+.build > .coach,
+.lab > .coach {
+  grid-area: work;
+  justify-self: end;
+  margin: 22px;
+}
+
+/* Smaller windows */
+@container stage (max-width: 420px) {
+  .tools .extra-tool {
+    display: none;
+  }
+}
+@container work (max-width: 780px) {
+  .toolbar .name {
+    flex-basis: 130px;
+  }
+  .toolbar .roomy {
+    display: none;
+  }
+}
+@media (max-height: 640px) {
+  .strip-row {
+    height: 122px;
+  }
+  .pad {
+    width: 98px;
+    height: 98px;
+  }
+}
+@media (max-width: 980px) {
+  .app.build {
+    grid-template-columns: var(--rail) minmax(0, 1fr) 300px;
+  }
+}
+@media (max-width: 760px) {
+  .bar > .input {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .bar-actions .button {
+    gap: 0;
+    font-size: 0; /* only the icon is left. The name is still there for a screen reader */
+  }
+}
+@media (max-width: 860px) {
+  .app,
+  .app.build {
+    grid-template-columns: var(--rail) minmax(0, 1fr);
+    grid-template-rows: var(--bar) minmax(0, 1.2fr) minmax(0, 1fr);
+    grid-template-areas:
+      "bar bar"
+      "rail main"
+      "rail side";
+  }
+  .app.build {
+    grid-template-areas:
+      "bar bar"
+      "rail work"
+      "rail side";
+  }
+  .centre {
+    padding-right: 8px;
+  }
+  .build > .centre,
+  .edge {
+    display: none;
+  }
+  .side {
+    width: auto !important;
+    margin-left: 0;
+  }
+  .coach {
+    width: 270px;
+  }
+}

@@ -64,3 +64,20 @@ def test_a_rival_gets_its_own_lane(sim):
     poses = unpack_frame(pack_frame(1, 1, [sim, sim]))["poses"]
     half = len(poses) // 2
     np.testing.assert_allclose(poses[0, 1] - poses[half, 1], 1.2, atol=1e-5)
+
+
+@pytest.mark.parametrize(
+    ("robot", "physics"), [("rover", "cc481c331110409f"), ("drone", "e6b8685f2e6a5e49")]
+)
+def test_details_for_the_eye_change_no_physics(robot, physics):
+    """Hubs, lenses and feet make a machine readable. A brain must not notice them."""
+    from robotlab.brains import RestBrain
+    from robotlab.physics import physics_hash
+    from robotlab.robots import load_robot
+
+    sim = Simulation(robot, RestBrain(4))
+    parts = scene_description(sim)["parts"]
+    drawn = sum(sim.model.geom_group[g] in (1, 2) for g in range(sim.model.ngeom))
+    assert len(parts) > drawn
+    assert all(0 < p["alpha"] <= 1 for p in parts)
+    assert physics_hash(load_robot(robot).build_model()) == physics

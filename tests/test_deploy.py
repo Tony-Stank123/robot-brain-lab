@@ -145,3 +145,12 @@ def test_training_data_is_in_the_pack(tmp_path):
     about, folder = unpack(run / "brain.pt", "rover", tmp_path / "out")
     assert about["has_training_data"]
     assert (folder / "training.csv").read_text().splitlines() == ["round,a,b", "0,1,", "1,2,3"]
+
+
+def test_the_controller_needs_no_disk_while_it_drives(tmp_path):
+    """A real robot can't wait 50 times a second for a file."""
+    _, folder = unpack(load_robot("rover").pretrained_path, "rover", tmp_path)
+    controller = load_script(folder).Brain(folder)
+    (folder / "policy.npz").unlink()
+    machine = SimulatedRobot("rover")
+    assert len(controller.decide(machine.read(), (0.4, 0.0, 0.0))) == len(controller.offset)

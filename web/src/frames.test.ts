@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FrameBuffer, parseFrame } from "./frames";
+import { FrameBuffer, objectPlaces, parseFrame } from "./frames";
 
 function frame(seq: number, time: number, x: number, quat = [1, 0, 0, 0]) {
   const bytes = new ArrayBuffer(16 + 7 * 4);
@@ -52,4 +52,10 @@ describe("FrameBuffer", () => {
   it("has nothing to show before the first frame", () => {
     expect(new FrameBuffer(0.04).sample(1)).toBeNull();
   });
+});
+
+it("an object is found by its name, because the simulation puts the fixed ones first", () => {
+  const places = objectPlaces(["trunk", "leg", "object2", "object3", "object0", "object1"]);
+  expect([0, 1, 2, 3].map((i) => places.get(i))).toEqual([4, 5, 2, 3]);
+  expect(places.size).toBe(4);
 });

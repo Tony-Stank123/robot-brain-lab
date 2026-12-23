@@ -1,0 +1,799 @@
+/* Buttons */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: var(--control);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
+  font-weight: 500;
+  line-height: 1.3;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--quick);
+}
+.button:hover {
+  background: var(--hover);
+}
+.button:active {
+  background: var(--press);
+}
+.button.primary {
+  background: var(--ink);
+  color: var(--on-ink);
+  box-shadow: none;
+}
+.button.primary:hover {
+  background: var(--ink-hover);
+}
+.button.plain {
+  background: transparent;
+  box-shadow: none;
+}
+.button.plain:hover {
+  background: var(--hover);
+}
+.button.danger {
+  color: var(--bad);
+}
+.button.primary.danger {
+  background: var(--bad);
+  color: var(--on-ink);
+}
+.button.on {
+  background: var(--accent-wash);
+  color: var(--accent);
+  box-shadow: none;
+}
+.button.square {
+  width: 32px;
+  padding: 0;
+}
+.button.small {
+  min-height: 26px;
+  padding: 3px 9px;
+  font-size: 12.5px;
+}
+.button.wide {
+  width: 100%;
+}
+.button:disabled,
+.button[aria-disabled="true"] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.button .icon {
+  margin-left: -3px;
+}
+.button.square .icon {
+  margin: 0;
+}
+.link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+.link:hover {
+  text-decoration: underline;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* One choice out of a few */
+.segments {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.segments legend,
+.field > span:first-child,
+.slider-head {
+  font-weight: 500;
+}
+.segments > div {
+  display: flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.segments label {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.segments input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.segments label > span {
+  display: block;
+  padding: 4px 6px;
+  border-radius: var(--control);
+  color: var(--soft);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color var(--quick), color var(--quick);
+}
+.segments label:hover > span {
+  color: var(--text);
+}
+.segments input:checked + span {
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 0.2);
+  color: var(--text);
+  font-weight: 500;
+}
+.segments input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.segments input:disabled + span {
+  opacity: 0.45;
+}
+
+/* Fields */
+.field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.field.inline {
+  grid-template-columns: minmax(0, 1fr) minmax(96px, auto);
+  align-items: center;
+  gap: 12px;
+}
+.input,
+select.input {
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: var(--control);
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  color: var(--text);
+}
+.input::placeholder {
+  color: var(--faint);
+}
+.input:hover {
+  box-shadow: inset 0 0 0 1px var(--faint);
+}
+.input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.with-unit {
+  position: relative;
+  display: flex;
+}
+.with-unit .input {
+  padding-right: 34px;
+  text-align: right;
+}
+.with-unit .input::-webkit-inner-spin-button {
+  display: none;
+}
+.with-unit i {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--faint);
+  font-style: normal;
+  font-size: 12.5px;
+  pointer-events: none;
+}
+
+/* Lists to choose from. Browsers that can't style them show their own. */
+select {
+  appearance: none;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+select.input {
+  background: var(--raised) no-repeat right 9px center / 12px
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%238b929b' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  box-shadow: inset 0 0 0 1px var(--line);
+  padding-right: 28px;
+  font-weight: 500;
+}
+select.input:hover {
+  background-color: var(--hover);
+}
+@supports (appearance: base-select) {
+  select,
+  select::picker(select) {
+    appearance: base-select;
+  }
+  select::picker-icon {
+    display: none;
+  }
+  select.input {
+    display: flex;
+    align-items: center;
+  }
+  selectedcontent,
+  .selected {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  selectedcontent small {
+    display: none;
+  }
+  select::picker(select) {
+    border: 0;
+    border-radius: 9px;
+    padding: 5px;
+    margin-block: 5px;
+    min-width: max(anchor-size(width), 180px);
+    max-width: 380px;
+    max-height: min(420px, 60vh);
+    background: var(--panel);
+    box-shadow: var(--float);
+  }
+  optgroup {
+    padding: 0;
+  }
+  optgroup + optgroup {
+    margin-top: 6px;
+  }
+  optgroup > legend {
+    padding: 6px 9px 3px;
+    color: var(--faint);
+    font-size: 12.5px;
+    font-weight: 400;
+  }
+  option {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 6px 9px;
+    min-height: 30px;
+    border-radius: 5px;
+    font-weight: 400;
+  }
+  option::checkmark {
+    display: none;
+  }
+  option small {
+    color: var(--faint);
+  }
+  option:hover,
+  option:focus-visible {
+    background: var(--hover);
+    outline: 0;
+  }
+  option:checked {
+    background: var(--accent-wash);
+    color: var(--accent);
+    font-weight: 500;
+  }
+  option:disabled {
+    opacity: 0.45;
+  }
+}
+
+/* Slider */
+.slider {
+  display: grid;
+  gap: 4px;
+}
+.slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.slider-head output {
+  color: var(--soft);
+  font-weight: 400;
+}
+.slider.changed output {
+  color: var(--accent);
+  font-weight: 500;
+}
+.slider small {
+  color: var(--soft);
+}
+input[type="range"] {
+  appearance: none;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--soft) var(--fill), var(--press) var(--fill));
+}
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--soft) var(--fill), var(--press) var(--fill));
+}
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--text);
+  box-shadow: 0 0 0 3px var(--panel), 0 1px 3px rgb(0 0 0 / 0.5);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
+}
+:root[data-theme="light"] input[type="range"]::-webkit-slider-thumb {
+  background: var(--ink);
+}
+
+/* On or off */
+.switch {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+.switch input {
+  appearance: none;
+  flex: none;
+  width: 32px;
+  height: 18px;
+  margin: 1px 0 0;
+  border-radius: 9px;
+  background: var(--press);
+  cursor: pointer;
+  transition: background-color var(--quick);
+}
+.switch input::before {
+  content: "";
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin: 2px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+  transition: translate 160ms ease-out;
+}
+.switch input:checked {
+  background: var(--accent-fill);
+}
+.switch input:checked::before {
+  translate: 14px 0;
+}
+.switch input:disabled {
+  opacity: 0.45;
+}
+.switch small {
+  display: block;
+  color: var(--soft);
+}
+input[type="checkbox"].box {
+  appearance: none;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: 4px;
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--faint);
+  cursor: pointer;
+}
+input[type="checkbox"].box:checked {
+  background: var(--accent-fill) center / 12px no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.3 5 8.8l4.5-5.6' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  box-shadow: none;
+}
+input[type="checkbox"].box:disabled {
+  opacity: 0.4;
+}
+
+/* Progress */
+progress {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--raised);
+  overflow: hidden;
+}
+progress::-webkit-progress-bar {
+  background: var(--raised);
+}
+progress::-webkit-progress-value {
+  background: var(--s0);
+  border-radius: 3px;
+  transition: width 400ms ease-out;
+}
+progress::-moz-progress-bar {
+  background: var(--s0);
+}
+progress:indeterminate::-webkit-progress-bar {
+  background: linear-gradient(90deg, var(--raised), var(--s0), var(--raised)) 0 0 / 200% 100%;
+  animation: slide 1.6s linear infinite;
+}
+@keyframes slide {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* Something worth knowing */
+.notice {
+  display: flex;
+  gap: 9px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--text);
+}
+.notice .icon {
+  color: var(--soft);
+  margin-top: 0.5px;
+}
+.notice.bad {
+  background: var(--bad-wash);
+}
+.notice.bad .icon {
+  color: var(--bad);
+}
+.notice.warn {
+  background: var(--warn-wash);
+}
+.notice.warn .icon {
+  color: var(--warn);
+}
+.notice > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Parts of a panel */
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.section > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+}
+details.more > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+  border-radius: var(--control);
+}
+details.more > summary::-webkit-details-marker {
+  display: none;
+}
+details.more > summary .icon {
+  color: var(--soft);
+  transition: rotate var(--quick);
+}
+details.more[open] > summary .icon {
+  rotate: 90deg;
+}
+details.more > div {
+  display: grid;
+  gap: 16px;
+  padding: 10px 0 4px;
+}
+
+/* A list of things to open */
+.rows {
+  display: grid;
+  gap: 2px;
+  margin-inline: -8px;
+}
+.rows button,
+.rows a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--quick);
+}
+.rows button:hover,
+.rows a:hover {
+  background: var(--raised);
+}
+.rows [aria-pressed="true"],
+.rows [aria-current="true"] {
+  background: var(--accent-wash);
+}
+.rows .main {
+  flex: 1;
+  min-width: 0;
+}
+.rows .main b {
+  display: block;
+  font-weight: 500;
+}
+.rows .main small {
+  display: block;
+  color: var(--soft);
+}
+.rows .icon {
+  color: var(--faint);
+}
+
+/* Floating things: menus, hints and messages */
+.menu {
+  position: fixed;
+  inset: auto;
+  margin: 5px 0;
+  min-width: 200px;
+  max-width: 320px;
+  padding: 5px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--float);
+}
+.menu > button,
+.menu > a,
+.menu > label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.menu > button:hover,
+.menu > a:hover,
+.menu > label:hover,
+.menu > :focus-visible {
+  background: var(--hover);
+  outline: 0;
+}
+.menu .icon {
+  color: var(--soft);
+}
+.menu .danger,
+.menu .danger .icon {
+  color: var(--bad);
+}
+.menu hr {
+  height: 1px;
+  margin: 5px 9px;
+  border: 0;
+  background: var(--line);
+}
+.menu > :disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.menu small {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--faint);
+}
+#hint {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-width: 300px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-wrap: pretty;
+  pointer-events: none;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.3);
+}
+#hint kbd {
+  opacity: 0.65;
+}
+kbd {
+  font: inherit;
+  font-size: 12.5px;
+}
+.keys kbd {
+  display: inline-block;
+  min-width: 24px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+  text-align: center;
+}
+.toasts {
+  position: fixed;
+  inset: auto auto 22px 50%;
+  translate: -50% 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: visible;
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+}
+.toasts:not(:popover-open) {
+  display: none;
+}
+:root:has(.coach) .toasts {
+  position-anchor: --lesson; /* above the lesson, never on it */
+  position-area: top;
+  inset: 0;
+  translate: none;
+  margin: 8px;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 520px;
+  padding: 9px 9px 9px 14px;
+  border-radius: 9px;
+  background: var(--ink);
+  color: var(--on-ink);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
+  animation: arrive 180ms ease-out;
+}
+.toast .button {
+  color: inherit;
+  background: none;
+  box-shadow: none;
+}
+.toast .button:hover {
+  background: rgb(127 127 127 / 0.25);
+}
+.toast.bad .icon:first-child {
+  color: #d8453d;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+dialog {
+  width: min(var(--wide, 460px), calc(100vw - 48px));
+  max-height: calc(100vh - 80px);
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--float);
+  overflow: hidden;
+}
+dialog[open] {
+  display: flex;
+  flex-direction: column;
+  animation: open 160ms ease-out;
+}
+dialog:focus {
+  outline: 0;
+}
+dialog::backdrop {
+  background: rgb(8 9 11 / 0.55);
+}
+@keyframes open {
+  from {
+    opacity: 0;
+    scale: 0.985;
+  }
+}
+dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 14px 0 20px;
+}
+dialog > .body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr); /* long lines scroll in their own box */
+  gap: 14px;
+  padding: 10px 20px 20px;
+  min-height: 0;
+}
+dialog > footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 20px 18px;
+}
+
+/* Tables */
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th,
+td {
+  padding: 7px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+tbody th {
+  font-weight: 400;
+}
+thead th {
+  color: var(--soft);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+th:first-child,
+td:first-child {
+  padding-left: 0;
+}
+th:last-child,
+td:last-child {
+  padding-right: 0;
+}
+td small,
+th small {
+  display: block;
+  color: var(--soft);
+}

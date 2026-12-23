@@ -1532,7 +1532,7 @@ wheels = [
 
 [[package]]
 name = "robotlab"
-version = "0.1.0"
+version = "0.9.0"
 source = { editable = "." }
 default-groups = ["dev", "train"]
 dependencies = [

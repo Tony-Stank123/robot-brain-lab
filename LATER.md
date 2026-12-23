@@ -29,6 +29,8 @@ Ideas deliberately left out of version 1.
 - Compare CPU and GPU physics with obstacles, not only on flat ground
 - Test whether an instinct protects healthy walking during injury practice. In the study, 2 of 5 learning-only dogs lost it and no hybrid did
 - A Mac app: the engine and page work there, but it needs its own window program, and Macs can't train
-- A code signing certificate for the Windows app, so that SmartScreen doesn't warn people
+- An MSIX package for the Microsoft Store, which signs it for free. The log and the training parts have to move out of the app's own folder first
+- A quiet way to tell people that a new version exists, without watching them
+- More than one language
 - A button to remove only the training parts
 - Repeat the study with other instincts, more seeds, and longer practice with limp legs

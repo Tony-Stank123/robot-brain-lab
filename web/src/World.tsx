@@ -1,7 +1,8 @@
 /** The World screen: put objects on a map seen from above. */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { ask } from "./api";
-import { NumberBox, Pick, Warning } from "./ui";
+import { Button, Menu, MenuItem, Notice, NumberField, say, Section, Switch } from "./ui";
+import type { Hands, Viewer } from "./viewer";
 
 interface Thing {
   kind: string;
@@ -31,9 +32,11 @@ interface Worlds {
   now: World;
 }
 
-const LEFT = -2; // metres shown: x from LEFT to LEFT + WIDTH, y from -TALL/2 to TALL/2
-const WIDTH = 9;
+const LEFT = -1.5; // metres shown: x from LEFT to LEFT + WIDTH, y from -TALL/2 to TALL/2
+const WIDTH = 8;
 const TALL = 5;
+
+const ROUND = new Set(["ball", "pillar"]); // look the same from all sides
 
 /** The outline seen from above, before turning: x and y range. */
 function outline(t: Thing, kind: Kind): [number, number, number, number] {
@@ -43,14 +46,18 @@ function outline(t: Thing, kind: Kind): [number, number, number, number] {
   return [-a / 2, -b / 2, a, b];
 }
 
-export function WorldScreen() {
+/** Every 5 cm, so that things line up. */
+const snap = (v: number) => Math.round(v * 20) / 20;
+const capital = (s: string) => s[0]!.toUpperCase() + s.slice(1);
+
+export function WorldScreen({ viewer }: { viewer: RefObject<Viewer | null> }) {
   const [worlds, setWorlds] = useState<Worlds | null>(null);
   const [world, setWorld] = useState<World | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
   const [name, setName] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
   const timer = useRef(0);
+  const move = useRef<Hands["move"]>(() => {});
 
   const load = useCallback(
     () =>
@@ -61,11 +68,25 @@ export function WorldScreen() {
     [],
   );
   useEffect(() => void load(), [load]);
+  useEffect(() => {
+    viewer.current?.pick(picked);
+    return () => viewer.current?.pick(null);
+  }, [picked]);
+
+  useEffect(() => {
+    const view = viewer.current;
+    if (!view) return;
+    view.hands = { pick: setPicked, move: (i, to) => move.current(i, to) };
+    view.settle("road");
+    return () => {
+      view.hands = null;
+      view.settle("corner");
+    };
+  }, [!worlds]); // once they are here the view exists, also when the app opens on this screen
 
   /** Show it straight away on the map, and in the simulation once you stop changing it. */
   const change = (next: World) => {
     setWorld(next);
-    setNote(null);
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       ask("world", next).then(
@@ -76,14 +97,20 @@ export function WorldScreen() {
   };
   if (!worlds || !world)
     return (
-      <aside className="side" aria-label="World">
+      <div className="panel">
         <h2>Build a world</h2>
-        <Warning>{problem}</Warning>
-      </aside>
+        <Notice kind="bad">{problem}</Notice>
+      </div>
     );
 
-  const edit = (i: number, part: Partial<Thing>) =>
-    change({ ...world, objects: world.objects.map((o, n) => (n === i ? { ...o, ...part } : o)) });
+  const edit = (i: number, part: Partial<Thing>) => {
+    const next = { ...world.objects[i]!, ...part };
+    if ("x" in part || "y" in part) viewer.current?.shift(i, [next.x, next.y]);
+    change({ ...world, objects: world.objects.map((o, n) => (n === i ? next : o)) });
+  };
+  move.current = (i, [x, y]) => {
+    if (world.objects[i]) edit(i, { x: snap(x), y: snap(y) });
+  };
   const add = (kind: string) => {
     const k = worlds.kinds[kind]!;
     const x = Math.min(6, 1.5 + 0.8 * world.objects.length);
@@ -91,92 +118,119 @@ export function WorldScreen() {
     change({ ...world, objects: [...world.objects, thing] });
     setPicked(world.objects.length);
   };
+  const remove = (i: number) => {
+    change({ ...world, objects: world.objects.filter((_, n) => n !== i) });
+    setPicked(null);
+  };
   const thing = picked === null ? undefined : world.objects[picked];
   const kind = thing && worlds.kinds[thing.kind];
-  const all = { ...worlds.presets, ...worlds.saved };
+  const start = (w: World) => {
+    change(structuredClone(w));
+    setPicked(null);
+  };
 
   return (
-    <aside className="side" aria-label="World">
-      <h2>Build a world</h2>
-      <p className="soft">Add things, then drag them on the map. The robot starts at the yellow arrow and faces right.</p>
-      <Pick
-        label="Start from"
-        value=""
-        options={[["", "Choose a world"], ...Object.entries(all).map(([k, w]) => [k, w.name || k] as const)]}
-        onChange={(k) => {
-          if (!all[k]) return;
-          change(structuredClone(all[k]));
-          setPicked(null);
-        }}
-      />
-      <Map world={world} kinds={worlds.kinds} picked={picked} pick={setPicked} edit={edit} />
-      <div className="chips">
+    <div className="panel scrolls">
+      <header>
+        <div className="split-row">
+          <h2>Build a world</h2>
+          <Menu button={{ icon: "folder_open", label: "Open a world", text: "Open" }}>
+            {Object.entries(worlds.presets).map(([k, w]) => (
+              <MenuItem key={k} onClick={() => start(w)}>
+                {w.name || k}
+              </MenuItem>
+            ))}
+            {!!Object.keys(worlds.saved).length && <hr />}
+            {Object.entries(worlds.saved).map(([k, w]) => (
+              <MenuItem key={k} icon="cube_multiple" onClick={() => (start(w), setName(k))}>
+                {w.name || k}
+              </MenuItem>
+            ))}
+          </Menu>
+        </div>
+        <p className="soft">Add things, then drag them in the view or on the map. The robot starts at the arrow and faces right.</p>
+      </header>
+      <Map world={world} kinds={worlds.kinds} picked={picked} pick={setPicked} edit={edit} remove={remove} />
+      <div className="things">
         {Object.entries(worlds.kinds).map(([k, v]) => (
-          <button key={k} onClick={() => add(k)}>
-            Add {v.label.toLowerCase()}
+          <button key={k} type="button" onClick={() => add(k)}>
+            <Picture kind={k} />
+            {v.label}
           </button>
         ))}
       </div>
       {thing && kind && (
-        <section className="fields" aria-label={`${kind.label} settings`}>
-          <h3>{kind.label}</h3>
-          <NumberBox label="Ahead (m)" value={thing.x} onChange={(x) => edit(picked!, { x })} />
-          <NumberBox label="To the left (m)" value={thing.y} onChange={(y) => edit(picked!, { y })} />
+        <Section
+          title={kind.label}
+          side={
+            <Button small kind="danger" icon="delete" onClick={() => remove(picked!)}>
+              Remove
+            </Button>
+          }
+        >
+          <NumberField label="Ahead" unit="m" value={thing.x} onChange={(x) => edit(picked!, { x })} />
+          <NumberField label="To the left" unit="m" value={thing.y} onChange={(y) => edit(picked!, { y })} />
           {kind.sizes.map((s, i) => (
-            <NumberBox
+            <NumberField
               key={s}
-              label={`${s[0]!.toUpperCase()}${s.slice(1)} (m)`}
+              label={capital(s)}
+              unit="m"
               value={thing.size[i]!}
               min={0.01}
               onChange={(v) => edit(picked!, { size: thing.size.map((old, n) => (n === i ? v : old)) })}
             />
           ))}
-          <NumberBox label="Turned (degrees)" step={5} value={thing.turn} onChange={(turn) => edit(picked!, { turn })} />
-          {kind.movable && (
-            <label className="tick">
-              <input
-                type="checkbox"
-                checked={thing.movable}
-                onChange={(e) => edit(picked!, { movable: e.target.checked })}
-              />
-              Can be pushed
-            </label>
+          {!ROUND.has(thing.kind) && (
+            <NumberField label="Turned" unit="°" step={5} value={thing.turn} onChange={(turn) => edit(picked!, { turn })} />
           )}
-          {thing.movable && (
-            <NumberBox label="Weight (kg)" value={thing.mass} min={0.01} onChange={(mass) => edit(picked!, { mass })} />
-          )}
-          <button
-            onClick={() => {
-              change({ ...world, objects: world.objects.filter((_, n) => n !== picked) });
-              setPicked(null);
-            }}
-          >
-            Remove {kind.label.toLowerCase()}
-          </button>
-        </section>
+          {kind.movable && <Switch label="Can be pushed" checked={thing.movable} onChange={(movable) => edit(picked!, { movable })} />}
+          {thing.movable && <NumberField label="Weight" unit="kg" value={thing.mass} min={0.01} onChange={(mass) => edit(picked!, { mass })} />}
+        </Section>
       )}
-      <Warning>{problem}</Warning>
-      <h3>Keep it</h3>
-      <p className="soft">A saved world can be used for training too.</p>
-      <form
-        className="actions"
-        onSubmit={(e) => {
-          e.preventDefault();
-          ask(`worlds/${encodeURIComponent(name.trim())}`, world).then(
-            () => {
-              setProblem(null);
-              setNote(`Saved as ${name.trim()}.`);
-              void load();
-            },
-            (error: Error) => setProblem(error.message),
-          );
-        }}
-      >
-        <input aria-label="Name of this world" placeholder="Name of this world" value={name} onChange={(e) => setName(e.target.value)} />
-        <button disabled={!name.trim()}>Save</button>
-      </form>
-      {note && <p role="status">{note}</p>}
-    </aside>
+      <Notice kind="bad">{problem}</Notice>
+      <Section title="Save this world">
+        <form
+          className="save-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            ask(`worlds/${encodeURIComponent(name.trim())}`, world).then(
+              () => {
+                setProblem(null);
+                say(`Saved ${name.trim()}. You can train in it too.`);
+                void load();
+              },
+              (error: Error) => setProblem(error.message),
+            );
+          }}
+        >
+          <input className="input" aria-label="Name of this world" placeholder="Name this world" value={name} onChange={(e) => setName(e.target.value)} />
+          <button className="button" disabled={!name.trim()}>
+            Save
+          </button>
+        </form>
+      </Section>
+    </div>
+  );
+}
+
+/** What each thing looks like from the side. */
+function Picture({ kind }: { kind: string }) {
+  const shapes: Record<string, React.ReactNode> = {
+    box: <rect x="8" y="8" width="16" height="14" rx="1.5" />,
+    wall: <rect x="4" y="5" width="24" height="17" rx="1" />,
+    ramp: <path d="M3 22 29 8v14z" />,
+    stairs: <path d="M4 22v-4h6v-4h6v-4h6V6h6v16z" />,
+    ball: <circle cx="16" cy="15" r="7" />,
+    pillar: <rect x="12" y="3" width="8" height="19" rx="2" />,
+    ice: <path className="thin" d="M3 19h26l-4 3H7z" />,
+    gate: <path className="line" d="M6 22V6h20v16" />,
+    bump: <path d="M4 22a12 9 0 0 1 24 0z" />,
+  };
+  return (
+    <svg viewBox="0 0 32 26" aria-hidden="true">
+      <path className="line ground" d="M2 23h28" />
+      {shapes[kind] ?? shapes.box}
+    </svg>
   );
 }
 
@@ -186,9 +240,10 @@ interface MapProps {
   picked: number | null;
   pick: (i: number | null) => void;
   edit: (i: number, part: Partial<Thing>) => void;
+  remove: (i: number) => void;
 }
 
-function Map({ world, kinds, picked, pick, edit }: MapProps) {
+function Map({ world, kinds, picked, pick, edit, remove }: MapProps) {
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<{ i: number; dx: number; dy: number } | null>(null);
   const at = (e: React.PointerEvent) => {
@@ -198,7 +253,6 @@ function Map({ world, kinds, picked, pick, edit }: MapProps) {
       y: TALL / 2 - ((e.clientY - box.top) / box.height) * TALL,
     };
   };
-  const snap = (v: number) => Math.round(v * 20) / 20;
   return (
     <svg
       ref={svg}
@@ -206,6 +260,7 @@ function Map({ world, kinds, picked, pick, edit }: MapProps) {
       viewBox={`${LEFT} ${-TALL / 2} ${WIDTH} ${TALL}`}
       role="group"
       aria-label="Map from above"
+      data-own-keys
       onPointerDown={() => pick(null)}
       onPointerMove={(e) => {
         if (!drag.current) return;
@@ -214,26 +269,32 @@ function Map({ world, kinds, picked, pick, edit }: MapProps) {
       }}
       onPointerUp={() => (drag.current = null)}
     >
-      {Array.from({ length: WIDTH + 1 }, (_, i) => (
-        <line key={`x${i}`} x1={LEFT + i} x2={LEFT + i} y1={-TALL / 2} y2={TALL / 2} />
+      {Array.from({ length: Math.ceil(WIDTH) }, (_, i) => Math.ceil(LEFT) + i).map((x) => (
+        <line key={`x${x}`} x1={x} x2={x} y1={-TALL / 2} y2={TALL / 2} />
       ))}
-      {Array.from({ length: TALL }, (_, i) => (
-        <line key={`y${i}`} y1={i - 2} y2={i - 2} x1={LEFT} x2={LEFT + WIDTH} />
+      {Array.from({ length: TALL }, (_, i) => i - 2).map((y) => (
+        <line key={`y${y}`} y1={y} y2={y} x1={LEFT} x2={LEFT + WIDTH} />
       ))}
-      <path className="start" d="M 0.2 0 L -0.12 0.13 L -0.12 -0.13 Z" />
+      {[2, 4, 6].map((x) => (
+        <text key={x} x={x - 0.08} y={TALL / 2 - 0.1} textAnchor="end">
+          {x} m
+        </text>
+      ))}
+      <path className="start" d="M0.24 0-0.14 0.15-0.06 0-0.14-0.15Z" />
       {world.objects.map((o, i) => {
         const [x, y, w, h] = outline(o, kinds[o.kind]!);
-        const round = o.kind === "ball" || o.kind === "pillar";
+        const round = ROUND.has(o.kind);
         return (
           <g
             key={i}
-            className={`thing ${o.kind}${picked === i ? " picked" : ""}`}
+            className={`thing ${o.kind}${o.movable ? " movable" : ""}${picked === i ? " picked" : ""}`}
             transform={`translate(${o.x} ${-o.y}) rotate(${-o.turn})`}
             tabIndex={0}
             role="button"
-            aria-label={`${kinds[o.kind]!.label}, ${o.x} metres ahead`}
+            aria-label={`${kinds[o.kind]!.label}, ${o.x} metres ahead. Arrow keys move it, Delete removes it`}
             onFocus={() => pick(i)}
             onKeyDown={(e) => {
+              if (e.key === "Delete" || e.key === "Backspace") return remove(i);
               const move = { ArrowRight: [0.1, 0], ArrowLeft: [-0.1, 0], ArrowUp: [0, 0.1], ArrowDown: [0, -0.1] }[e.key];
               if (!move) return;
               e.preventDefault();
@@ -247,7 +308,7 @@ function Map({ world, kinds, picked, pick, edit }: MapProps) {
               pick(i);
             }}
           >
-            {round ? <circle r={Math.max(0.09, o.size[0]!)} /> : <rect x={x} y={y} width={w} height={h} />}
+            {round ? <circle r={Math.max(0.09, o.size[0]!)} /> : <rect x={x} y={y} width={w} height={h} rx={0.03} />}
           </g>
         );
       })}

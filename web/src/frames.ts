@@ -20,6 +20,15 @@ export function parseFrame(data: ArrayBuffer): Frame {
   };
 }
 
+/** Where each object of the world is among the bodies. The simulation puts the fixed ones first. */
+export function objectPlaces(bodies: string[]): Map<number, number> {
+  const places = new Map<number, number>();
+  bodies.forEach((name, i) => {
+    if (name.startsWith("object")) places.set(Number(name.slice(6)), i);
+  });
+  return places;
+}
+
 /**
  * The simulation sends 50 poses a second but screens draw 60 or more. Drawing slightly in the
  * past lets us blend between two known poses, so motion looks smooth without guessing.
@@ -49,10 +58,16 @@ export class FrameBuffer {
     return this.frames.at(-1)?.version ?? null;
   }
 
+  /** The simulated time being drawn at this moment. */
+  clock(now: number): number {
+    const newest = this.frames.at(-1);
+    return newest && this.offset !== null ? Math.min(newest.time, now - this.offset - this.delay) : 0;
+  }
+
   sample(now: number): Float32Array | null {
     const newest = this.frames.at(-1);
-    if (!newest || this.offset === null) return null;
-    const time = now - this.offset - this.delay;
+    if (!newest) return null;
+    const time = this.clock(now);
     const next = this.frames.findIndex((f) => f.time > time);
     if (next === -1) return newest.poses;
     const a = this.frames[next - 1];

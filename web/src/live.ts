@@ -1,5 +1,6 @@
 /** The connection to the simulation. Reconnects by itself. */
 import { FrameBuffer, parseFrame } from "./frames";
+import type { Row } from "./telemetry";
 
 export interface Status {
   state: "starting" | "standing" | "walking" | "moving" | "fallen" | "stopped" | "lost";
@@ -14,6 +15,8 @@ export interface Status {
   brain?: Brain | null;
   asked?: [number, number, number]; // forward m/s, sideways m/s, turning rad/s
   walking_speed?: number;
+  turning?: number;
+  samples?: Row[]; // every step since the last status
   problem?: string | null;
   weak?: Record<string, number>; // strength of each damaged limb, 0 to 1
   grip?: number;

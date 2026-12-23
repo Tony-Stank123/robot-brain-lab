@@ -170,32 +170,32 @@ def _checked(
     graph: dict[str, Any], robot: Robot, sensors
 ) -> tuple[dict[str, dict], dict[tuple[str, str], list[str]]]:
     if not isinstance(graph, dict) or not isinstance(graph.get("nodes"), list):
-        raise BlockError("This isn't a block drawing.")
+        raise BlockError("This isn't a drawing of nodes.")
     if len(graph["nodes"]) > 200:
-        raise BlockError("A drawing can have 200 blocks at most.")
+        raise BlockError("A drawing can have 200 nodes at most.")
     senses, motors, nodes = sense_choices(robot, sensors), motor_choices(robot), {}
     for node in graph["nodes"]:
         id, kind = str(node.get("id")), node.get("kind")
         if kind not in BLOCKS:
-            raise BlockError(f"There is no block called {kind!r}.", id)
+            raise BlockError(f"There is no node called {kind!r}.", id)
         block, given = BLOCKS[kind], node.get("settings") or {}
         if id in nodes:
-            raise BlockError(f"Two blocks are both called {id!r}.", id)
+            raise BlockError(f"Two nodes are both called {id!r}.", id)
         if block.only and block.only != robot.kind:
-            raise BlockError(f"The {block.label} block only fits machines with {block.only}.", id)
+            raise BlockError(f"The {block.label} node only fits machines with {block.only}.", id)
         settings = {}
         for s in block.settings:
             value = given.get(s.name, s.default)
             if s.choices:
                 if value not in (senses if s.choices == "senses" else motors):
-                    raise BlockError(f"Choose a {s.choices[:-1]} in the {block.label} block.", id)
+                    raise BlockError(f"Choose a {s.choices[:-1]} in the {block.label} node.", id)
             elif (
                 type(value) not in (int, float)
                 or not math.isfinite(value)
                 or not s.low <= value <= s.high
             ):
                 raise BlockError(
-                    f"{s.label} in the {block.label} block must be from {s.low:g} to {s.high:g}.",
+                    f"{s.label} in the {block.label} node must be from {s.low:g} to {s.high:g}.",
                     id,
                 )
             settings[s.name] = value
@@ -204,9 +204,9 @@ def _checked(
     for link in graph.get("links") or []:
         start, end, port = str(link.get("from")), str(link.get("to")), link.get("port")
         if start not in nodes or end not in nodes:
-            raise BlockError("A link starts or ends at a block that is gone.")
+            raise BlockError("A link starts or ends at a node that is gone.")
         if not BLOCKS[nodes[start]["kind"]].output:
-            raise BlockError("Nothing can come out of this block.", start)
+            raise BlockError("Nothing can come out of this node.", start)
         if port not in dict(BLOCKS[nodes[end]["kind"]].ports):
             raise BlockError("A link ends at an input that doesn't exist.", end)
         links.setdefault((end, port), []).append(start)
@@ -224,7 +224,7 @@ def ordered(nodes: dict[str, dict], links: dict[tuple[str, str], list[str]]) -> 
         if not ready:
             stuck = next(id for id in nodes if id not in done)
             raise BlockError(
-                "These blocks feed each other in a circle. Remove one of the links.", stuck
+                "These nodes feed each other in a circle. Remove one of the links.", stuck
             )
         done += ready
     return done
@@ -270,7 +270,7 @@ def compile_blocks(
             lines.append(f"{me} = {product(id, 'a')} * {product(id, 'b')}")
         elif kind == "limit":
             if n["low"] > n["high"]:
-                raise BlockError("In the Limit block, Lowest must not be more than Highest.", id)
+                raise BlockError("In the Limit node, Lowest must not be more than Highest.", id)
             lines.append(f"{me} = ({wired(id, 'in')}).clamp({n['low']}, {n['high']})")
         elif kind == "compare":
             lines.append(f"{me} = ({wired(id, 'in')} > {n['than']}).float()  # 1 for yes, 0 for no")
@@ -306,10 +306,10 @@ def compile_blocks(
         elif kind == "fly":
             lines += _fly(robot, n, *(wired(id, p) for p in ("forward", "side", "turn", "height")))
     if not any(not BLOCKS[n["kind"]].output for n in nodes.values()):
-        raise BlockError("Nothing moves yet. Add a Move motors block and connect something to it.")
+        raise BlockError("Nothing moves yet. Add a Move motors node and connect something to it.")
 
     out = [
-        '"""Made from blocks. Changing this code does not change the blocks."""',
+        '"""Made from nodes. Changing this code does not change the nodes."""',
         "import math",
         "",
         "import torch",
@@ -345,7 +345,7 @@ def _trot(robot: Robot, me: str, n: dict, forward: str, side: str, turn: str, id
         for leg, _, _ in legs
         for part in ("hip", "thigh", "calf")
     ):
-        raise BlockError("The Trot block only fits a four-legged machine built like the Go1.", id)
+        raise BlockError("The Trot node only fits a four-legged machine built like the Go1.", id)
     column = {
         p: [index[f"{leg}_{p}_joint"] for leg, _, _ in legs] for p in ("hip", "thigh", "calf")
     }

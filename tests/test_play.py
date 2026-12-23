@@ -1,6 +1,7 @@
 """These start a real child process, because isolating the app from the simulation is the point."""
 
 import time
+from itertools import pairwise
 
 import pytest
 
@@ -133,3 +134,55 @@ def test_changing_machine_and_world(session):
     wait_for(lambda: session.status["target_height"] == 1.5)
     session.set_stage(robot="unitree_go1", world={})
     wait_for(lambda: "Go1" in session.status["message"])
+
+
+def test_the_status_holds_every_step_since_the_last_one(session):
+    """The page draws speed and foot contacts from these, 50 times a second."""
+    session.command("resume")
+    seen = []
+
+    def look():
+        if not seen or session.status is not seen[-1]:
+            seen.append(session.status)
+
+    stop = session.subscribe(look)
+    wait_for(lambda: len(seen) > 8)
+    stop()
+    samples = [s for status in seen[2:8] for s in status["samples"]]
+    times = [s[0] for s in samples]
+    assert len(times) >= 25
+    assert all(0.015 < b - a < 0.025 for a, b in pairwise(times))
+    _, speed, turning, height, feet = samples[-1]
+    assert abs(speed) < 3 and abs(turning) < 5 and 0.1 < height < 0.5 and 0 <= feet < 16
+
+
+def test_a_robot_flat_on_its_belly_has_fallen():
+    """Its back is level, so the tilt alone would call it "finding its balance" for ever."""
+    from robotlab.library import open_brain
+    from robotlab.play import GET_UP_AFTER, Player
+    from robotlab.simulation import Simulation
+
+    player = Player(Simulation("unitree_go1", open_brain(None, "unitree_go1")), dict(REST))
+    for limb in player.sim.robot.limbs:
+        player.sim.set_strength(limb, 0)
+    states = []
+    for _ in range(round((2 + GET_UP_AFTER) / player.sim.decision_seconds)):
+        player.step()
+        states.append(player.describe()["state"])
+    assert player.sim.status().tilt_degrees < 45
+    assert "fallen" in states
+    assert states[0] != "fallen" != states[25]  # half a second down is no fall yet
+    assert player.sim.data.time < len(states) * player.sim.decision_seconds  # it started again
+
+
+def test_starting_again_does_not_look_like_a_slow_computer(session):
+    """The simulated clock jumps back to zero after a fall. The speed on screen must not."""
+    session.set_stage(robot="unitree_go1", world={}, brain=dict(REST), rival=None)
+    wait_for(lambda: session.status["time"] > 1.5)
+    session.shove(3, 0)
+    wait_for(lambda: session.status["time"] < 1)
+    speeds, until = [], time.monotonic() + 1.5
+    while time.monotonic() < until:
+        speeds.append(session.status["speed"])
+        time.sleep(0.02)
+    assert min(speeds) > 0.3

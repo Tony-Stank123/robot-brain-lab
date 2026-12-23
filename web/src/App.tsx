@@ -1,18 +1,37 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ask, isActive, usePolled, type Machine, type RunSummary, type Setup } from "./api";
-import { Live, type Message, type Status } from "./live";
-import { Build } from "./Build";
-import { Lab } from "./Lab";
-import { Missions } from "./Missions";
+/** The window: a rail of screens, a bar that says what is on show, the live view, and a panel for the task at hand. */
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { ask, brainOptions, isActive, usePolled, type BrainChoice, type Machine, type RunSummary, type Setup } from "./api";
+import { Dialogs, openDialog } from "./dialogs";
+import type { FrameBuffer } from "./frames";
+import { Icon, Mark } from "./icons";
+import { Coach } from "./Coach";
+import { Learn } from "./Learn";
+import { useLearning } from "./learning";
+import { connect, isRunning, telemetry, useStatus, watch } from "./store";
+import { Strip, useShortcuts } from "./Strip";
 import { TestScreen } from "./Test";
 import { Train } from "./Train";
-import { Choice, Pick } from "./ui";
+import { Button, complain, Hints, IconButton, Questions, Select, Toasts } from "./ui";
+import { View } from "./View";
 import { Viewer, type Scene } from "./viewer";
+import { Watch } from "./Watch";
+import { tellWindow } from "./shell";
+import { onTheme } from "./theme";
 import { WorldScreen } from "./World";
 
-const STARTING: Status = { state: "starting", message: "Starting the simulation", paused: false, time: 0 };
-const SCREENS = { watch: "Watch", build: "Build", world: "World", train: "Train", test: "Test", lab: "Lab" };
-type Screen = keyof typeof SCREENS;
+const Build = lazy(() => import("./Build"));
+const Lab = lazy(() => import("./Lab"));
+
+const SCREENS = {
+  learn: ["Learn", "hat_graduation"],
+  watch: ["Watch", "eye"],
+  build: ["Build", "flowchart"],
+  world: ["World", "cube_multiple"],
+  train: ["Train", "brain_circuit"],
+  test: ["Test", "shield_checkmark"],
+  lab: ["Lab", "beaker"],
+} as const;
+export type Screen = keyof typeof SCREENS;
 
 /** The address says which screen is open: #watch, #train, #train/<run> and so on. */
 function usePlace(): { screen: Screen; item: string | null } {
@@ -23,274 +42,210 @@ function usePlace(): { screen: Screen; item: string | null } {
     return () => removeEventListener("hashchange", update);
   }, []);
   const [screen = "", item] = hash.slice(1).split("/");
-  return { screen: screen in SCREENS ? (screen as Screen) : "watch", item: item ? decodeURIComponent(item) : null };
+  return { screen: screen in SCREENS ? (screen as Screen) : "learn", item: item ? decodeURIComponent(item) : null };
 }
 
 export function App() {
   const host = useRef<HTMLDivElement>(null);
-  const live = useRef<Live | null>(null);
   const viewer = useRef<Viewer | null>(null);
-  const [status, setStatus] = useState(STARTING);
+  const [buffer, setBuffer] = useState<FrameBuffer | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [setup, setSetup] = useState<Setup | null>(null);
   const [machines, setMachines] = useState<Machine[]>([]);
   const { screen, item } = usePlace();
-  const [shoved, setShoved] = useState(false);
-  const send = useCallback((message: Message) => {
-    if ("shove" in message) setShoved(true);
-    live.current?.send(message);
-  }, []);
-  const watch = useCallback((brain: string) => send({ brain }), [send]);
+  const robot = useStatus((s) => s.robot);
+  const scene = useStatus((s) => s.scene);
+  const machine = machines.find((m) => m.id === robot);
+  const learning = useLearning();
+  useShortcuts(useCallback(() => viewer.current?.look(), []));
 
   useEffect(() => {
-    const connection = new Live(setStatus);
-    live.current = connection;
+    const live = connect();
+    setBuffer(live.buffer);
     ask<Machine[]>("machines").then(setMachines, (e: Error) => setProblem(e.message));
     let view: Viewer | null = null;
     try {
-      view = new Viewer(host.current!, connection.buffer);
+      view = new Viewer(host.current!, live.buffer, telemetry);
       viewer.current = view;
     } catch {
       setProblem("This browser can't draw 3D. Turn on hardware acceleration in its settings, then reload.");
     }
+    const over = onTheme(() => view?.theme());
     return () => {
-      connection.close();
+      over();
+      live.close();
       view?.dispose();
     };
   }, []);
+  useEffect(() => viewer.current?.run(screen !== "lab"), [screen]);
 
   // A new machine, world or rival means new shapes to draw.
   useEffect(() => {
-    if (status.scene === undefined) return;
+    if (scene === undefined) return;
     ask<Scene>("scene")
-      .then((scene) => viewer.current?.load(scene))
+      .then((s) => viewer.current?.load(s))
       .catch((e: Error) => setProblem(`${e.message} Reload the page to try again.`));
-  }, [status.scene]);
+  }, [scene]);
   useEffect(() => {
-    if (status.robot) ask<Setup>("goals").then(setSetup, (e: Error) => setProblem(e.message));
-  }, [status.robot]);
+    if (robot) ask<Setup>("goals").then(setSetup, (e: Error) => setProblem(e.message));
+  }, [robot]);
 
-  // The window's title says how training is going, also while you do something else.
   const runs = usePolled<RunSummary[]>("runs", 5, () => true);
   const training = runs.value?.find((r) => isActive(r.state));
+
+  return (
+    <div className={`app ${screen}`}>
+      <Bar machines={machines} machine={machine} training={training} />
+      <Rail screen={screen} />
+      <div className="centre">
+        <View host={host} viewer={viewer} problem={problem} />
+        {machine && <Strip machine={machine} buffer={buffer} />}
+      </div>
+      <Suspense fallback={<div className="work" />}>
+        {machine && screen === "build" && <Build key={machine.id} machine={machine} />}
+        {machine && screen === "lab" && <Lab machine={machine} item={item} />}
+      </Suspense>
+      {screen !== "build" && screen !== "lab" && (
+        <Side wide={screen === "learn"}>
+          {screen === "learn" && <Learn learning={learning} item={item} />}
+          {screen === "watch" && machine && <Watch machine={machine} />}
+          {screen === "world" && <WorldScreen viewer={viewer} />}
+          {screen === "test" && machine && <TestScreen key={machine.id} machine={machine} item={item} />}
+          {screen === "train" && machine && <Train machine={machine} machines={machines} setup={setup} item={item} />}
+        </Side>
+      )}
+      <Coach learning={learning} screen={screen} />
+      <Dialogs viewer={viewer} />
+      <Questions />
+      <Toasts />
+      <Hints />
+    </div>
+  );
+}
+
+function Rail({ screen }: { screen: Screen }) {
+  return (
+    <nav className="rail" aria-label="Screens">
+      {Object.entries(SCREENS).map(([id, [label, icon]]) => (
+        <a key={id} href={`#${id}`} aria-current={screen === id ? "page" : undefined}>
+          <Icon name={screen === id ? `${icon}-filled` : icon} size={22} />
+          {label}
+        </a>
+      ))}
+      <button type="button" onClick={() => openDialog({ kind: "settings" })}>
+        <Icon name="settings" size={22} />
+        Settings
+      </button>
+    </nav>
+  );
+}
+
+interface BarProps {
+  machines: Machine[];
+  machine: Machine | undefined;
+  training: RunSummary | undefined;
+}
+
+/** What is on show, and what you can take with you. */
+function Bar({ machines, machine, training }: BarProps) {
+  const brain = useStatus((s) => s.brain ?? null);
+  const running = useStatus(isRunning);
+  const brains = usePolled<BrainChoice[]>(machine ? `brains?for=${machine.id}` : null, 5, () => true);
   const share = training && Math.floor((100 * training.steps_done) / training.steps_total);
+  // The window's title and its button on the taskbar say how training is going, also while you do something else
   useEffect(() => {
     document.title = share === undefined ? "Robot Brain Lab" : `Training ${share}% - Robot Brain Lab`;
+    tellWindow({ training: share ?? null });
   }, [share]);
-
-  const running = !["starting", "stopped", "lost"].includes(status.state);
-  const brain = status.brain;
-  const machine = machines.find((m) => m.id === status.robot);
+  const kinds = { legs: "legs", wheels: "wheels", rotors: "rotors" };
+  const fixed = !brain || brain.id === "stand";
   return (
-    <div className={{ watch: "app", build: "app training building", lab: "app training building" }[screen as string] ?? "app training"}>
-      <header>
-        <h1>Robot Brain Lab</h1>
-        <nav>
-          {Object.entries(SCREENS).map(([id, label]) => (
-            <a key={id} href={`#${id}`} aria-current={screen === id ? "page" : undefined}>
-              {label}
-            </a>
-          ))}
-        </nav>
-        {machine && (
-          // Only hidden, not removed, so that missions done on the Build screen still count
-          <div className="help" hidden={screen === "build" || screen === "lab"}>
-            <About machine={machine} />
-            <Missions status={status} shoved={shoved} />
-          </div>
-        )}
-      </header>
-      <div className="view" ref={host} role="img" aria-label="Live 3D view of the robot" />
-      <main className={status.paused ? "panel paused" : "panel"}>
-        <div>
-          <p className="message" role="status">
-            {problem ?? (running && status.paused ? "Paused" : status.message)}
-          </p>
-          <Detail status={status} running={running} />
-          {status.problem && <p className="warning">{status.problem}</p>}
-          {running && brain && machine && (
-            <p className="brain">
-              Brain:{" "}
-              <dfn
-                title={
-                  brain.id === "walker"
-                    ? (machine.pretrained ?? "")
-                    : brain.learned
-                      ? "A neural network trained on this computer"
-                      : "It hasn't learned anything. It only tries to rest"
-                }
-              >
-                {brain.label}
-              </dfn>
-              {brain.id !== "walker" && machine.pretrained && (
-                <button className="link" onClick={() => watch("walker")}>
-                  Use the pre-trained one
-                </button>
-              )}
-              {brain.id === "walker" && (
-                <button className="link" onClick={() => watch("stand")}>
-                  Swap in one that only rests
-                </button>
-              )}
-            </p>
-          )}
+    <header className="bar">
+      <a className="brand" href="#learn" aria-label="Robot Brain Lab">
+        <Mark />
+      </a>
+      {machine && (
+        <Select
+          label="Machine"
+          hideLabel
+          tip="The machine"
+          value={machine.id}
+          options={machines.map((m) => ({ value: m.id, label: m.name, note: m.problem ? "broken" : kinds[m.kind], disabled: !!m.problem }))}
+          onChange={(id) => ask(`machine/${id}`, {}).catch(complain)}
+        />
+      )}
+      {brain && machine && (
+        <Select
+          label="Brain"
+          hideLabel
+          tip="The brain that controls it"
+          value={brain.id}
+          options={brainOptions(brains.value, brain)}
+          onChange={watch}
+        />
+      )}
+      {machine && (
+        <div className="bar-actions">
+          <Button kind="plain" icon="code" disabled={fixed || !running} onClick={() => openDialog({ kind: "code", brain: brain!.id })}>
+            Code
+          </Button>
+          <Button kind="plain" icon="arrow_download" disabled={fixed || !running} onClick={() => openDialog({ kind: "export", brain: brain!.id })}>
+            Export
+          </Button>
         </div>
-        {running && machine && <Steering status={status} machine={machine} send={send} />}
-        {running && machine?.feet.length === 4 && <FeetMap names={machine.feet} down={status.feet_down ?? []} />}
-        <div className="controls">
-          {machines.length > 1 && (
-            <Pick
-              label="Machine"
-              value={status.robot ?? ""}
-              options={machines.map((m) => [m.id, m.problem ? `${m.name} (broken)` : m.name] as const)}
-              onChange={(id) => ask(`machine/${id}`, {}).then(() => setProblem(null), (e: Error) => setProblem(e.message))}
-            />
-          )}
-          <button
-            className={screen === "watch" ? "main" : ""}
-            disabled={!running}
-            onClick={() => send({ command: status.paused ? "resume" : "pause" })}
-          >
-            {status.paused ? "Resume" : "Pause"}
-          </button>
-          <button disabled={!running} onClick={() => send({ command: "restart" })}>
-            Restart
-          </button>
-          <button onClick={() => viewer.current?.centre()}>Centre view</button>
-        </div>
-      </main>
-      {screen === "build" && machine && (
-        <Build
-          key={machine.id}
-          machine={machine}
-          running={brain?.id ?? null}
-          watch={watch}
-          hybrid={(design) => (location.hash = `train/on:${encodeURIComponent(design)}`)}
-        />
       )}
-      {screen === "lab" && machine && (
-        <Lab
-          machine={machine}
-          item={item}
-          open={(what) => (location.hash = `lab/${encodeURIComponent(what)}`)}
-          openRun={(run) => (location.hash = `train/${encodeURIComponent(run)}`)}
-        />
+      <span className="grow" />
+      {training && (
+        <a className="pill" href={`#train/${encodeURIComponent(training.id)}`} data-tip="Watch it learn">
+          <span>{training.state === "starting" ? "Getting ready to train" : `Training ${share}%`}</span>
+          <progress max={100} value={share} aria-label="Training done" />
+        </a>
       )}
-      {screen === "world" && <WorldScreen />}
-      {screen === "test" && machine && <TestScreen key={machine.id} machine={machine} status={status} send={send} />}
-      {screen === "train" && machine && (
-        <Train
-          machine={machine}
-          kinds={Object.fromEntries(machines.map((m) => [m.id, m.kind]))}
-          setup={setup}
-          runId={item}
-          open={(id) => (location.hash = id ? `train/${encodeURIComponent(id)}` : "train")}
-          watching={brain?.id ?? null}
-          watch={watch}
-        />
-      )}
-    </div>
+      <IconButton icon="question_circle" label="Keys and help" onClick={() => openDialog({ kind: "help" })} />
+    </header>
   );
 }
 
-function Detail({ status, running }: { status: Status; running: boolean }) {
-  if (status.state === "lost")
-    return <p className="detail">Check that the Robot Brain Lab window is still open. Trying again every second.</p>;
-  if (!running) return <p className="detail">This takes a few seconds.</p>;
-  const slow = !status.paused && status.speed !== undefined && status.speed < 0.9;
+const LEAST = 320;
+const MOST = 720;
+
+/** The panel on the right. Drag its edge, or use the arrow keys on it, to change its width. */
+function Side({ wide, children }: { wide: boolean; children: React.ReactNode }) {
+  const key = wide ? "side-learn" : "side";
+  const standard = wide ? 440 : 380;
+  const [width, setWidth] = useState(() => Number(localStorage.getItem(key)) || standard);
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => setWidth(Number(localStorage.getItem(key)) || standard), [key]);
+  const change = (next: number) => {
+    const fitting = Math.round(Math.max(LEAST, Math.min(MOST, innerWidth - 560, next)));
+    setWidth(fitting);
+    localStorage.setItem(key, String(fitting));
+  };
   return (
-    <p className="detail">
-      <Reading value={Math.abs(status.walking_speed ?? 0).toFixed(2)} unit=" m/s" />
-      <Reading value={((status.height ?? 0) * 100).toFixed(0)} unit=" cm high" />
-      <Reading value={(status.tilt_degrees ?? 0).toFixed(0)} unit="° tilt" />
-      {slow && <span>Running at {Math.round(status.speed! * 100)}% speed: this computer is busy</span>}
-    </p>
-  );
-}
-
-const Reading = ({ value, unit }: { value: string; unit: string }) => (
-  <span>
-    <b>{value}</b>
-    {unit}
-  </span>
-);
-
-const SPEEDS = [
-  ["Back", -0.5],
-  ["Stop", 0],
-  ["Go", 0.5],
-  ["Fast", 1],
-] as const;
-const TURNS = [
-  ["Left", 0.5],
-  ["Straight", 0],
-  ["Right", -0.5],
-] as const;
-const HEIGHTS = [
-  ["Low", 0.5],
-  ["Middle", 1],
-  ["High", 1.8],
-] as const;
-
-function Steering({ status, machine, send }: { status: Status; machine: Machine; send: (m: Message) => void }) {
-  const [forward, , turn] = status.asked ?? [0, 0, 0];
-  if (!status.brain?.steers) return <p className="soft steering">This brain can't be steered.</p>;
-  return (
-    <div className="steering">
-      <Choice name="Speed" options={SPEEDS} value={forward} onChange={(v) => send({ steer: [v, 0, turn] })} />
-      <Choice name="Turn" options={TURNS} value={turn} onChange={(v) => send({ steer: [forward, 0, v] })} />
-      {machine.kind === "rotors" && (
-        <Choice name="Height" options={HEIGHTS} value={status.target_height ?? 1} onChange={(v) => send({ height: v })} />
-      )}
-    </div>
-  );
-}
-
-/** The machine from above, facing up. A foot or wheel lights when it touches the ground. */
-function FeetMap({ names, down }: { names: string[]; down: boolean[] }) {
-  const count = down.filter(Boolean).length;
-  return (
-    <figure className="feet">
-      <svg viewBox="0 0 72 86" role="img" aria-label={`${count} of ${names.length} touching the ground`}>
-        <title>What is touching the ground</title>
-        <rect x="23" y="12" width="26" height="62" rx="9" className="body" />
-        <circle cx="36" cy="8" r="7" className="body" />
-        {names.map((name, i) => (
-          <circle
-            key={name}
-            cx={name.includes("right") ? 58 : 14}
-            cy={name.includes("front") ? 16 : 70}
-            r="9"
-            className={down[i] ? "foot down" : "foot"}
-          />
-        ))}
-      </svg>
-    </figure>
-  );
-}
-
-const PARTS = {
-  legs: "The yellow dots show which feet touch the ground. When a dog walks, diagonal pairs take turns.",
-  wheels: "The wheels can't steer. It turns by spinning one side faster than the other.",
-  rotors: "Each rotor only pushes. It tilts to move, and spins some rotors faster to turn. Air drag isn't simulated.",
-};
-
-function About({ machine }: { machine: Machine }) {
-  return (
-    <details>
-      <summary>What am I looking at?</summary>
-      <p>
-        This is a simulated {machine.name}. A physics engine works out gravity, weight and contact 200 times a second,
-        and this page draws the result live.
-      </p>
-      <p>
-        Its <dfn title="Engineers call the brain a policy or controller">brain</dfn> senses the body, and sends the{" "}
-        {machine.motors} motors new orders 50 times a second. A trained brain was never told how to move. It worked that
-        out by practising.
-      </p>
-      <p>{PARTS[machine.kind]}</p>
-      <p>Small squares on the mat are 10 cm wide. Drag to look around and scroll to zoom.</p>
-      <p>A simulation is not a real robot, and real ones behave differently.</p>
-    </details>
+    <>
+      <div
+        className="edge"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Width of the panel"
+        aria-valuenow={width}
+        aria-valuemin={LEAST}
+        aria-valuemax={MOST}
+        tabIndex={0}
+        data-own-keys
+        onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+        onPointerMove={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) change(box.current!.getBoundingClientRect().right - e.clientX - 4);
+        }}
+        onDoubleClick={() => change(standard)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowLeft") change(width + 20);
+          if (e.key === "ArrowRight") change(width - 20);
+        }}
+      />
+      <aside className="side" ref={box} style={{ width: `min(${width}px, calc(100vw - 480px))` }}>
+        {children}
+      </aside>
+    </>
   );
 }

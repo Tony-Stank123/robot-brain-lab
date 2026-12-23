@@ -37,6 +37,7 @@ class TortureDesk:
         self._waiting: list[tuple[str, dict, str]] = []
         self._now: tuple[str, float] | None = None
         self._process = None
+        self._too_late: set[str] = set()  # brains that changed while their test was running
         self._closed = False
         self._lock = threading.Lock()
 
@@ -56,6 +57,29 @@ class TortureDesk:
                 self._now = (key, 0.0)
                 threading.Thread(target=self._run, daemon=True).start()
 
+    def changed(self, id: str) -> None:
+        """This brain is no longer the one that was tested, so its score is an old one."""
+        with self._lock:
+            for key in self._of(id):
+                self._results[key]["changed"] = True
+            if self._now and self._now[0].partition(":")[2] == id:
+                self._too_late.add(self._now[0])
+            self._save()
+
+    def forget(self, id: str) -> None:
+        with self._lock:
+            for key in self._of(id):
+                del self._results[key]
+            self._save()
+
+    def _of(self, id: str) -> list[str]:
+        return [key for key in self._results if key.partition(":")[2] == id]
+
+    def _save(self) -> None:
+        if not self._closed:
+            self._file.parent.mkdir(parents=True, exist_ok=True)
+            write_json(self._file, self._results)
+
     def _run(self) -> None:
         while True:
             with self._lock:
@@ -64,6 +88,7 @@ class TortureDesk:
                     return
                 key, brain, robot = self._waiting.pop(0)
                 self._now = (key, 0.0)
+                self._too_late.discard(key)
                 context = mp.get_context("spawn")
                 pipe, child = context.Pipe(duplex=False)
                 self._process = context.Process(
@@ -87,10 +112,8 @@ class TortureDesk:
             self._process.terminate()
             self._process.join()
             with self._lock:
-                self._results[key] = result
-                if not self._closed:
-                    self._file.parent.mkdir(parents=True, exist_ok=True)
-                    write_json(self._file, self._results)
+                self._results[key] = result | ({"changed": True} if key in self._too_late else {})
+                self._save()
 
     def state(self) -> dict:
         with self._lock:

@@ -252,3 +252,38 @@ work without the training parts. The app then downloaded them (2.4 GB, about 9 m
 continued to the end after reopening. Updating, opening twice, removing, and refusing to install while open all work. All tests pass (268).
 
 **Not checked.** Another computer, Windows 10, a PC without an NVIDIA card, and how SmartScreen treats a downloaded copy.
+
+## 2026-12-23, evening: version 0.9.0, a new design and the way into the field
+
+**Asked for.** The page looked like Scratch and should look like professional software. The app should be ready to sell or share, and a real starting point for
+people who want to work in robotics.
+
+**Built**
+
+- **A new page.** One calm look in dark and light, a tool rail, inspector panels, live graphs of speed and foot contacts, and nodes with wires instead of
+  puzzle blocks. Guided by the public "taste" design rules (read on GitHub, not installed).
+- **Learn:** ten lessons. The app checks the goals itself, so nothing can be ticked off by hand.
+- **Code** behind every brain, reward and run, as Python that runs without the app.
+- **Project export** for GitHub, with code, results, a README and a script that trains again with the same settings.
+- **Where next:** courses, tools and small real robots. Every link was opened and read.
+- **For PCs without an NVIDIA card:** practice by evolution on the processor, and a real finished training run to explore.
+- **The Windows app:** the page's bar is the window's title bar, with a new start screen, setup window and error screen.
+- [docs/SELLING.md](docs/SELLING.md): licences, signing, the Store, the name and a listing text.
+
+**Problems found by using the app, and fixed**
+
+- A cold start took 9.3 seconds until the robot moved. It takes 2.8 now, on this PC.
+- On a 144 Hz screen the page drew far more pictures than the physics sends. The app used almost two processor cores, and uses about half a core now.
+- **The exported controller read its network from the disk again in every step.** It is the code a real robot would run 50 times a second. It now reads it once.
+- Closing the app during an export took 36 seconds. It takes 5 at most.
+- The setup window failed with "Out of memory", because its picture was used after its file had been closed.
+- Every maximise and restore made the window 31 pixels taller.
+- A GPL package came along with the training parts. It is only for several graphics cards, so it is left out, and training was tested without it.
+
+**Not explained.** Twice in about 200 pictures of the window, its three buttons were missing. It couldn't be reproduced in three different ways. They are now redrawn every
+second, which should repair it, but the cause is unknown.
+
+**Checked.** All tests pass: 318 in Python and 37 for the page. The final setup was installed from nothing and used.
+
+**Not checked.** Another PC, Windows 10, a PC without an NVIDIA card, other screen scalings, and what SmartScreen says. Nobody but the makers has used it. The export
+has never driven a real robot.

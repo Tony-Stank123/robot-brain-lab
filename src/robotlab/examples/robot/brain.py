@@ -31,7 +31,10 @@ class Brain:
             [np.inf if m["highest"] is None else m["highest"] for m in a["motors"]]
         )
         self.rest = np.array([j["rest"] for j in a["joints"]])
-        self.net = np.load(Path(folder) / "policy.npz") if a["network"] else None
+        self.net = None
+        if a["network"]:
+            with np.load(Path(folder) / "policy.npz") as file:
+                self.net = dict(file)  # everything in memory, so that no step waits for the disk
         self.instinct = _Code(folder, a["instinct"]) if a["instinct"] else None
         self.sensors = {n: _Code(folder, file) for n, file in a["sensors"].items()}
         self.reset()

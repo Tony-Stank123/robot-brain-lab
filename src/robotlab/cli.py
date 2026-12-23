@@ -13,7 +13,15 @@ from pathlib import Path
 
 def _port_is_free(port: int) -> bool:
     with socket.socket() as s:
-        return s.connect_ex(("127.0.0.1", port)) != 0
+        if sys.platform == "win32":
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:  # a port that was in use a moment ago is free again
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+        return True
 
 
 START_AGAIN = 3  # exit code that asks the Windows app to start the engine again
@@ -25,15 +33,21 @@ def serve(port: int, open_browser: bool, until_gone: str | None = None) -> int:
             f"Port {port} is already in use. Is the app already open? Try: robotlab serve --port {port + 1}"
         )
         return 1
+    url = f"http://127.0.0.1:{port}"
+    print(f"Robot Brain Lab is starting at {url}  (press Ctrl+C to stop)", flush=True)
+
+    from .play import PlaySession
+
+    session = PlaySession("unitree_go1")
+    session.start()  # its process loads for seconds, and so do the lines below. Together that takes half the time
+
     import uvicorn
 
     from .server import create_app
 
-    url = f"http://127.0.0.1:{port}"
-    print(f"Robot Brain Lab is starting at {url}  (press Ctrl+C to stop)", flush=True)
     if open_browser:
         threading.Timer(1.5, webbrowser.open, [url]).start()
-    app, again = create_app(port), []
+    app, again = create_app(port, session=session), []
     config = uvicorn.Config(
         app, host="127.0.0.1", port=port, log_level="warning", timeout_graceful_shutdown=2
     )
@@ -135,6 +149,37 @@ def deploy(path: str, robot: str | None, out: str | None) -> int:
         "The exported controller drove the simulated machine well."
         if result["worked"]
         else f"Warning: the exported controller did not drive the simulated machine well: {result['ended']}, {result['speeds']} m/s."
+    )
+    return 0
+
+
+def project(
+    path: str,
+    robot: str | None,
+    out: str | None,
+    title: str,
+    picture: str | None,
+    torture: str | None,
+) -> int:
+    """Pack a brain as a project of your own, with code and results. Runs any code inside the brain."""
+    from .designs import read_design
+    from .learned import brain_about
+    from .project import make_project
+
+    try:
+        if robot is None:
+            design = path.endswith(".json")
+            robot = (read_design(Path(path)) if design else brain_about(Path(path)))["robot"]
+        target = Path(out or f"{Path(path).stem}-project.zip")
+        photo = Path(picture).read_bytes() if picture else b""
+        result = json.loads(Path(torture).read_text("utf8")) if torture else None
+        checked = make_project(path, robot, target, title, photo, result)
+    except (OSError, ValueError, RuntimeError) as e:
+        print(e)
+        return 1
+    print(f"Saved {target}. Unpack it and start with the README.md inside.")
+    print(
+        f"Tried its watch.py: asked for {checked['asked']} m/s, it moved at {checked['speed']} m/s."
     )
     return 0
 
@@ -333,6 +378,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("brain", help="brain file, such as runs/.../brain.pt or brains/name.json")
     p.add_argument("--robot", help="default: the machine it was made for")
     p.add_argument("--out", help="zip file to write")
+    p = commands.add_parser(
+        "project", help="pack a brain as a project folder with code and results"
+    )
+    p.add_argument("brain", help="brain file, such as runs/.../brain.pt or brains/name.json")
+    p.add_argument("--robot", help="default: the machine it was made for")
+    p.add_argument("--out", help="zip file to write")
+    p.add_argument("--title", default="My robot brain")
+    p.add_argument("--picture", help="a JPEG for the README")
+    p.add_argument("--torture", help="a JSON file with one torture test result")
     p = commands.add_parser("rerun", help="train again with the settings of an earlier run")
     p.add_argument("run", help="run folder")
     p.add_argument("--runs", default="runs", help="folder for run records")
@@ -358,6 +412,8 @@ def main(argv: list[str] | None = None) -> int:
         return train(args.config, args.seed, args.steps, args.runs)
     if args.command == "deploy":
         return deploy(args.brain, args.robot, args.out)
+    if args.command == "project":
+        return project(args.brain, args.robot, args.out, args.title, args.picture, args.torture)
     if args.command == "parameters":
         return parameters(args.robot)
     if args.command == "rerun":

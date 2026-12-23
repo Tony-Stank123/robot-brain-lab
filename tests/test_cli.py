@@ -1,5 +1,7 @@
 import socket
+import time
 
+from robotlab import cli
 from robotlab.cli import main
 
 
@@ -52,3 +54,15 @@ def test_torture_prints_a_score_and_saves_it(capsys, tmp_path):
     out = capsys.readouterr().out
     assert "out of 100" in out and "limp rear left" in out
     assert (tmp_path / "dog.torture@1.json").exists()
+
+
+def test_a_free_port_is_known_at_once():
+    """Windows takes 2 seconds to refuse a connection, and that made every start of the app slower."""
+    with socket.socket() as busy:
+        busy.bind(("127.0.0.1", 0))
+        busy.listen()
+        port = busy.getsockname()[1]
+        assert not cli._port_is_free(port)
+    start = time.perf_counter()
+    assert cli._port_is_free(port)
+    assert time.perf_counter() - start < 0.5

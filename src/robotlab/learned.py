@@ -20,6 +20,20 @@ SENSES = {
     "command": 3,
 }
 
+SENSE_WORDS = {
+    "body_velocity": "How fast the body moves",
+    "body_rotation": "How fast it turns and tips",
+    "gravity": "Which way is down",
+    "joint_positions": "The angle of every joint",
+    "joint_speeds": "The speed of every joint",
+    "last_action": "What it did last",
+    "command": "What you ask for",
+    "height_error": "How far it is from the height you ask",
+    "memory": "What it felt just before",
+    "rhythm": "A steady beat",
+    "instinct": "What its instinct wants to do",
+}
+
 FORMAT = "robotlab/brain"
 FORMAT_VERSION = 1
 _EPSILON = 1e-2  # RSL-RL adds this to the spread when it rescales the senses

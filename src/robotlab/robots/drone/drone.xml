@@ -3,14 +3,20 @@
        little, in the direction opposite to its spin. That twist is how it turns. -->
   <compiler angle="radian"/>
   <default>
-    <default class="arm"><geom type="capsule" size="0.008" mass="0.02" rgba="0.15 0.2 0.3 1" group="1"/></default>
-    <default class="rotor"><geom type="cylinder" size="0.065 0.004" mass="0.02" rgba="0.97 0.72 0.2 1" group="1"/></default>
+    <default class="arm"><geom type="capsule" size="0.008" mass="0.02" rgba="0.16 0.17 0.19 1" group="1"/></default>
+    <default class="rotor"><geom type="cylinder" size="0.065 0.004" mass="0.02" rgba="0.2 0.55 0.93 0.42" group="1"/></default>
+    <!-- Everything called look_ is only for the eye. Sites have no weight and touch nothing. -->
+    <default class="look"><site group="1" type="box" rgba="0.16 0.17 0.19 1"/>
+      <default class="pod"><site type="cylinder" size="0.013 0.013"/></default>
+      <default class="cap"><site type="cylinder" size="0.008 0.004" rgba="0.86 0.88 0.9 1"/></default>
+      <default class="leg"><site type="capsule" size="0.0045 0.014"/></default>
+    </default>
   </default>
   <worldbody>
     <body name="body" pos="0 0 1">
       <freejoint name="root"/>
-      <geom name="hull" type="box" size="0.06 0.04 0.022" mass="0.34" rgba="0.96 0.92 0.83 1" group="1"/>
-      <geom name="nose" type="sphere" size="0.016" pos="0.06 0 0" mass="0.001" rgba="0.15 0.2 0.3 1" group="1"/>
+      <geom name="hull" type="box" size="0.06 0.04 0.022" mass="0.34" rgba="0.86 0.88 0.9 1" group="1"/>
+      <geom name="nose" type="sphere" size="0.016" pos="0.06 0 0" mass="0.001" rgba="0.16 0.17 0.19 1" group="1"/>
       <geom name="arm_fr" class="arm" fromto="0 0 0 0.106 -0.106 0.01"/>
       <geom name="arm_fl" class="arm" fromto="0 0 0 0.106 0.106 0.01"/>
       <geom name="arm_rr" class="arm" fromto="0 0 0 -0.106 -0.106 0.01"/>
@@ -23,6 +29,20 @@
       <site name="rotor_FL" pos="0.106 0.106 0.022"/>
       <site name="rotor_RR" pos="-0.106 -0.106 0.022"/>
       <site name="rotor_RL" pos="-0.106 0.106 0.022"/>
+      <!-- After the rotors, whose order counts -->
+      <site name="look_battery" class="look" size="0.038 0.026 0.008" pos="-0.008 0 0.028"/>
+      <site name="look_pod_FR" class="pod" pos="0.106 -0.106 0.007"/>
+      <site name="look_cap_FR" class="cap" pos="0.106 -0.106 0.029"/>
+      <site name="look_leg_FR" class="leg" pos="0.106 -0.106 -0.016"/>
+      <site name="look_pod_FL" class="pod" pos="0.106 0.106 0.007"/>
+      <site name="look_cap_FL" class="cap" pos="0.106 0.106 0.029"/>
+      <site name="look_leg_FL" class="leg" pos="0.106 0.106 -0.016"/>
+      <site name="look_pod_RR" class="pod" pos="-0.106 -0.106 0.007"/>
+      <site name="look_cap_RR" class="cap" pos="-0.106 -0.106 0.029"/>
+      <site name="look_leg_RR" class="leg" pos="-0.106 -0.106 -0.016"/>
+      <site name="look_pod_RL" class="pod" pos="-0.106 0.106 0.007"/>
+      <site name="look_cap_RL" class="cap" pos="-0.106 0.106 0.029"/>
+      <site name="look_leg_RL" class="leg" pos="-0.106 0.106 -0.016"/>
     </body>
   </worldbody>
   <actuator>

@@ -85,7 +85,7 @@ def test_brain_file_must_exist(jobs, run):
 def test_a_damaged_run_does_not_hide_the_others(jobs, run, tmp_path):
     (tmp_path / "junk").mkdir()
     (tmp_path / "junk" / "config.json").write_text("{")
-    assert [r["id"] for r in jobs.list()] == [run.name]
+    assert [r["id"] for r in jobs.list()] == [run.name, "example-walk"]
 
 
 def test_starting_is_refused_while_another_run_is_going(jobs, tmp_path):
@@ -107,3 +107,32 @@ def test_doctor_explains_a_busy_or_missing_graphics_card():
     assert "NVIDIA" in find_problems(None, None, 8000)[0]
     assert "Close games" in find_problems("RTX 4050", 900, 8000)[0]
     assert "memory" in find_problems("RTX 4050", 5000, 900)[0]
+
+
+def test_the_example_run_is_there_for_everyone(jobs):
+    """Someone without an NVIDIA card can still look at a real training run."""
+    example = jobs.list()[-1]
+    assert example["id"] == "example-walk" and example["example"] is True
+    assert example["state"] == "done" and not example["can_continue"]
+    d = jobs.detail("example-walk")
+    assert d["first_walk_steps"] == 12_386_304 and len(d["tests"]) == 14
+    for steps in d["checkpoints"]:
+        assert jobs.brain_file("example-walk", steps).exists()
+    assert d["newest"] == 30_081_024
+    assert jobs.everything("example-walk")["metrics"]["Train/mean_reward"]
+
+
+def test_a_run_can_be_deleted_but_the_example_can_not(jobs, run, tmp_path):
+    jobs.delete(run.name)
+    assert not run.exists() and tmp_path.exists()
+    with pytest.raises(RuntimeError):
+        jobs.delete("example-walk")
+    with pytest.raises(KeyError):
+        jobs.delete("..")
+
+
+def test_a_run_that_is_training_can_not_be_deleted(jobs, run, tmp_path):
+    set_status(run, "running")
+    with TrainingLock(tmp_path, run.name), pytest.raises(RuntimeError):
+        jobs.delete(run.name)
+    assert run.exists()

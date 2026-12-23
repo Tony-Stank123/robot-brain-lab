@@ -5,6 +5,13 @@ export interface Drawing {
   links: { from: string; to: string; port: string }[];
 }
 
+/** Do both have the same values in the same nodes? Where the nodes stand doesn't matter. */
+export function sameSettings(a: Drawing, b: Drawing): boolean {
+  const values = (d: Drawing) => new Map(d.nodes.map((n) => [n.id, JSON.stringify(Object.entries(n.settings ?? {}).sort())]));
+  const [left, right] = [values(a), values(b)];
+  return left.size === right.size && [...left].every(([id, v]) => right.get(id) === v);
+}
+
 export interface Design {
   name: string;
   robot: string;
