@@ -12,6 +12,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from .pack import MISSING, can_train
 from .runs import (
     STEPS_PER_ROUND,
     ConfigError,
@@ -101,6 +102,8 @@ class TrainingJobs:
         return self._process is not None and self._process.is_alive()
 
     def _check_free(self) -> None:
+        if not can_train():
+            raise RuntimeError(MISSING)
         busy = self._run.name if self._alive() else training_now(self.folder)
         if busy:
             raise RuntimeError(f"Another training run is already going: {busy}")

@@ -231,3 +231,24 @@ no dog walks yet, and this tests the workflow, not the reward. It showed that th
 measure. It now says "n/a".
 
 **Still open.** The test with three friends needs real people. No exported brain has been tried on real hardware.
+
+## 2026-12-23, afternoon: a real Windows app
+
+**Built.** `Robot Brain Lab Setup.exe`, 107 MB. It installs an app with its own window, about 200 MB on disk, without administrator rights, Python
+or a terminal. [packaging/windows](packaging/windows/README.md) has the details. The small size comes from leaving out the graphics card
+parts until someone wants to train, dropping developers' files, and Windows' own file compression, which cuts the rest by almost two thirds
+without slowing the start.
+
+**Problems found by using the installed app, and fixed**
+
+- Windows' `expand.exe` loses a file without any error when it is alone in its archive. Setup now checks every file against a list.
+- The export for a real robot needed `onnx`, which only came along with the training parts. It is now part of the app.
+- `mjlab` refuses to start without a video helper I had left out as unnecessary.
+- In a window about 1000 pixels wide, the help boxes covered the Train panel.
+- The first start took 25 seconds, mostly the virus scanner. Setup now does that part, and starts take about 7 seconds.
+
+**Checked in the installed app.** Watching, blocks, own sensors and rewards, the torture test (44, the same as before) and the export for a real robot
+work without the training parts. The app then downloaded them (2.4 GB, about 9 minutes here; 2.5 GB on disk). A training run closed halfway was saved, and
+continued to the end after reopening. Updating, opening twice, removing, and refusing to install while open all work. All tests pass (268).
+
+**Not checked.** Another computer, Windows 10, a PC without an NVIDIA card, and how SmartScreen treats a downloaded copy.

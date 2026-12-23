@@ -33,6 +33,7 @@ from .doctor import training_problems
 from .jobs import TrainingJobs
 from .learned import brain_about
 from .library import rest_brain
+from .pack import MISSING, PackError, TrainingPack, can_train
 from .play import REST, PlaySession, brain_choice
 from .programs import ProgramError
 from .robots import MachineError, load_robot, robot_names
@@ -151,6 +152,7 @@ def create_app(
 ) -> FastAPI:
     token, cookie = secrets.token_urlsafe(32), f"robotlab_{port}"
     session, jobs, desk = PlaySession(robot), TrainingJobs(runs_dir), TortureDesk(runs_dir)
+    pack = TrainingPack.of_this_app()
     shapes = {"version": 0, "sim": None, "scene": None}  # the scene on show, never stepped
     shapes_lock = threading.Lock()
     parameters: dict[str, dict] = {}  # by machine. Slow to work out, and always the same
@@ -233,6 +235,7 @@ def create_app(
     app = FastAPI(
         title="Robot Brain Lab", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
     )
+    app.state.restart = None  # set by whatever started the server, if it can start it again
     app.add_middleware(LocalOnly, port=port, cookie=cookie, token=token)
 
     @app.get("/")
@@ -509,6 +512,24 @@ def create_app(
     def get_computer():
         return {"problems": training_problems()}
 
+    @app.get("/api/training-parts")
+    def get_training_parts():
+        return pack.state()
+
+    @app.post("/api/training-parts", status_code=202)
+    def get_the_training_parts():
+        try:
+            pack.start()
+        except PackError as e:
+            raise HTTPException(409, str(e)) from None
+
+    @app.post("/api/restart", status_code=202)
+    def restart():
+        """Start the engine again, so that it finds the new parts. Only the Windows app can."""
+        if pack.state()["state"] != "ready" or app.state.restart is None:
+            raise HTTPException(409, "There is nothing new to start.")
+        app.state.restart()
+
     @app.get("/api/runs")
     def get_runs():
         return jobs.list()
@@ -550,6 +571,8 @@ def create_app(
     def get_parameters():
         """Every number that can be changed for this machine, and what the settings mean."""
         robot = session.stage["robot"]
+        if not can_train():
+            raise HTTPException(409, MISSING)
         if robot not in parameters:
             found, problem = try_out("parameters", {"robot": robot}, seconds=90)
             if problem:

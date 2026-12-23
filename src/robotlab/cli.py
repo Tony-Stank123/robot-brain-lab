@@ -1,10 +1,12 @@
 """The `robotlab` command line."""
 
 import argparse
+import contextlib
 import json
 import socket
 import sys
 import threading
+import time
 import webbrowser
 from pathlib import Path
 
@@ -14,7 +16,10 @@ def _port_is_free(port: int) -> bool:
         return s.connect_ex(("127.0.0.1", port)) != 0
 
 
-def serve(port: int, open_browser: bool) -> int:
+START_AGAIN = 3  # exit code that asks the Windows app to start the engine again
+
+
+def serve(port: int, open_browser: bool, until_gone: str | None = None) -> int:
     if not _port_is_free(port):
         print(
             f"Port {port} is already in use. Is the app already open? Try: robotlab serve --port {port + 1}"
@@ -28,14 +33,33 @@ def serve(port: int, open_browser: bool) -> int:
     print(f"Robot Brain Lab is starting at {url}  (press Ctrl+C to stop)", flush=True)
     if open_browser:
         threading.Timer(1.5, webbrowser.open, [url]).start()
-    uvicorn.run(
-        create_app(port),
-        host="127.0.0.1",
-        port=port,
-        log_level="warning",
-        timeout_graceful_shutdown=2,
+    app, again = create_app(port), []
+    config = uvicorn.Config(
+        app, host="127.0.0.1", port=port, log_level="warning", timeout_graceful_shutdown=2
     )
-    return 0
+    server = uvicorn.Server(config)
+
+    def stop() -> None:
+        server.should_exit = True
+
+    if until_gone:
+
+        def restart() -> None:
+            again.append(True)
+            stop()
+
+        def watch() -> None:
+            while Path(until_gone).exists():
+                time.sleep(0.2)
+            stop()
+
+        app.state.restart = restart
+        threading.Thread(target=watch, daemon=True).start()
+    with contextlib.suppress(KeyboardInterrupt):
+        server.run()
+    if not server.started:
+        return 1
+    return START_AGAIN if again else 0
 
 
 def stand(robot: str, seconds: float) -> int:
@@ -290,6 +314,7 @@ def main(argv: list[str] | None = None) -> int:
     p = commands.add_parser("serve", help="open the app in your browser")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--no-open", action="store_true", help="do not open a browser window")
+    p.add_argument("--until-gone", metavar="FILE", help="stop when this file is deleted")
     p = commands.add_parser("stand", help="simulate a standing robot without the browser")
     p.add_argument("--robot", default="unitree_go1")
     p.add_argument("--seconds", type=float, default=10)
@@ -348,7 +373,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "eval":
         return evaluate(args.brain, args.suite, args.video)
     if args.command == "serve":
-        return serve(args.port, not args.no_open)
+        return serve(args.port, not args.no_open, args.until_gone)
     return stand(args.robot, args.seconds)
 
 

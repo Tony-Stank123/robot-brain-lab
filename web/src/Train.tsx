@@ -11,6 +11,7 @@ import {
   type Setup,
 } from "./api";
 import { SensorTicks } from "./Build";
+import { TrainingParts, useParts } from "./TrainingParts";
 import type { Editor } from "./designs";
 import { advice } from "./advice";
 import { Chart } from "./Chart";
@@ -66,6 +67,7 @@ function NewRun({ machine, setup, open, on }: Props & { on: string }) {
   const set = (part: Partial<typeof PLAIN>) => setMore((m) => ({ ...m, ...part }));
   const runs = usePolled<RunSummary[]>("runs", 5, () => true);
   const computer = usePolled<{ problems: string[] }>("computer", 5, () => true);
+  const parts = useParts();
   const [goals, setGoals] = useState<Record<string, number>>({});
   const [steps, setSteps] = useState(30);
   const [error, setError] = useState<string | null>(null);
@@ -213,7 +215,7 @@ function NewRun({ machine, setup, open, on }: Props & { on: string }) {
         </label>
         <p className="soft">Uses the obstacles from the World screen. This makes practice slower.</p>
       </details>
-      {computer.value?.problems.map((p) => (
+      {(!parts || parts.state === "there") && computer.value?.problems.map((p) => (
         <p className="warning" key={p}>
           {p}
         </p>
@@ -223,7 +225,9 @@ function NewRun({ machine, setup, open, on }: Props & { on: string }) {
           {error}
         </p>
       )}
-      {active ? (
+      {parts && parts.state !== "there" ? (
+        <TrainingParts parts={parts} />
+      ) : active ? (
         <p className="warning">
           Something is already training.{" "}
           <button className="link" onClick={() => open(active.id)}>
@@ -249,10 +253,12 @@ function NewRun({ machine, setup, open, on }: Props & { on: string }) {
           )}
         </div>
       )}
-      <p className="soft">
-        Takes about {duration(minutes)}
-        {measured ? ", going by your earlier runs." : " on a laptop with an RTX 4050."}
-      </p>
+      {(!parts || parts.state === "there") && (
+        <p className="soft">
+          Takes about {duration(minutes)}
+          {measured ? ", going by your earlier runs." : " on a laptop with an RTX 4050."}
+        </p>
+      )}
       {!!mine.length && (
         <>
           <h3>Trained here</h3>

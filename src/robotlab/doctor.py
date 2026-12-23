@@ -41,6 +41,22 @@ def _gpu() -> tuple[str | None, int | None]:
         return None, None
 
 
+def driver_version() -> int | None:
+    """The first number of the NVIDIA driver version, or None without an NVIDIA card."""
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        ).stdout
+        return int(out.split(".")[0])
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
 def _free_ram_mb() -> int | None:
     if os.name != "nt":
         return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 2**20

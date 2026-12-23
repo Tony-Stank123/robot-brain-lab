@@ -10,7 +10,13 @@ Build a brain for a simulated robot, train it, and find out what knocks it down.
 
 **Results come from simulation and may not transfer to a real robot.** No exported brain has been tried on real hardware.
 
-## Start
+## The Windows app
+
+Run `Robot Brain Lab Setup.exe` and press **Install**. It needs 64-bit Windows and about 200 MB. It has been tried on Windows 11 only. Training also needs an NVIDIA
+graphics card and one bigger download, which the **Train** screen offers. [packaging/windows](packaging/windows/README.md) explains how the
+setup file is made.
+
+## Start from the source code
 
 You need Windows 10 or 11, an NVIDIA graphics card with a driver from the R580 series or newer, about 5 GB of free disk, and
 [uv](https://docs.astral.sh/uv/).

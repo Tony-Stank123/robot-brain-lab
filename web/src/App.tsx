@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ask, type Machine, type Setup } from "./api";
+import { ask, isActive, usePolled, type Machine, type RunSummary, type Setup } from "./api";
 import { Live, type Message, type Status } from "./live";
 import { Build } from "./Build";
 import { Lab } from "./Lab";
@@ -69,6 +69,14 @@ export function App() {
   useEffect(() => {
     if (status.robot) ask<Setup>("goals").then(setSetup, (e: Error) => setProblem(e.message));
   }, [status.robot]);
+
+  // The window's title says how training is going, also while you do something else.
+  const runs = usePolled<RunSummary[]>("runs", 5, () => true);
+  const training = runs.value?.find((r) => isActive(r.state));
+  const share = training && Math.floor((100 * training.steps_done) / training.steps_total);
+  useEffect(() => {
+    document.title = share === undefined ? "Robot Brain Lab" : `Training ${share}% - Robot Brain Lab`;
+  }, [share]);
 
   const running = !["starting", "stopped", "lost"].includes(status.state);
   const brain = status.brain;
