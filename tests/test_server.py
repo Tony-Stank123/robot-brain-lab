@@ -305,3 +305,18 @@ def test_a_hybrid_with_sensors_and_an_injury_can_be_asked_for(client, monkeypatc
 def test_only_goals_that_fit_the_machine_are_offered(client, app):
     names = [g["name"] for g in client.get("/api/goals").json()["goals"]]
     assert "high_steps" in names
+
+
+def test_a_pack_for_a_real_robot_can_be_downloaded(client):
+    import io
+    import zipfile
+
+    editor = client.get("/api/editor").json()
+    code = "def act(senses, memory):\n    return [0] * 12"
+    client.put("/api/designs/still", json={"robot": editor["robot"], "kind": "code", "code": code})
+    answer = client.get("/api/deploy/design:still")
+    names = zipfile.ZipFile(io.BytesIO(answer.content)).namelist()
+    assert {"README.md", "deploy.json", "run_on_robot.py", "experience.npz"} <= {
+        n.split("/")[1] for n in names
+    }
+    assert client.get("/api/deploy/stand").status_code == 404

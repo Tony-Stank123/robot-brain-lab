@@ -1,5 +1,5 @@
 /** Small pieces shared by all screens. */
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 export const Warning = ({ children }: { children: ReactNode }) =>
   children ? (
@@ -7,6 +7,43 @@ export const Warning = ({ children }: { children: ReactNode }) =>
       {children}
     </p>
   ) : null;
+
+/** Makes the pack for a real robot. That takes up to a minute, so it says what is going on. */
+export function RealRobot({ brain }: { brain: string }) {
+  const [state, setState] = useState<"" | "busy" | "done">("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const get = async () => {
+    setState("busy");
+    setProblem(null);
+    try {
+      const answer = await fetch(`/api/deploy/${brain.split("/").map(encodeURIComponent).join("/")}`);
+      if (!answer.ok) throw new Error((await answer.json()).detail);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(await answer.blob());
+      link.download = /filename="(.+)"/.exec(answer.headers.get("Content-Disposition") ?? "")?.[1] ?? "robot.zip";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      setState("done");
+    } catch (e) {
+      setProblem((e as Error).message);
+      setState("");
+    }
+  };
+  return (
+    <>
+      <button disabled={state === "busy"} onClick={() => void get()}>
+        {state === "busy" ? "Packing and testing it" : "Export for a real robot"}
+      </button>
+      {state === "done" && (
+        <p className="soft" role="status">
+          Saved to your downloads. Read its README first: it has only been tried in a simulator, and real robots can hurt
+          people.
+        </p>
+      )}
+      <Warning>{problem}</Warning>
+    </>
+  );
+}
 
 interface ChoiceProps<T> {
   name: string;

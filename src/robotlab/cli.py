@@ -87,6 +87,31 @@ def train(config: str, seed: int | None, steps: int | None, folder: str) -> int:
     return 0
 
 
+def deploy(path: str, robot: str | None, out: str | None) -> int:
+    """Pack a brain for a real robot, with its training data. Runs any code inside the brain."""
+    from .deploy import deploy as pack
+    from .designs import read_design
+    from .learned import brain_about
+
+    try:
+        if robot is None:
+            design = path.endswith(".json")
+            robot = (read_design(Path(path)) if design else brain_about(Path(path)))["robot"]
+        target = Path(out or f"{Path(path).stem}-for-{robot}.zip")
+        about = pack(path, robot, target)
+    except (OSError, ValueError) as e:
+        print(e)
+        return 1
+    result = about["checked_in_simulation"]
+    print(f"Saved {target}. Read the README.md inside it first.")
+    print(
+        "The exported controller drove the simulated machine well."
+        if result["worked"]
+        else f"Warning: the exported controller did not drive the simulated machine well: {result['ended']}, {result['speeds']} m/s."
+    )
+    return 0
+
+
 def study(config: str) -> int:
     """Compare several ways of making a brain. Stop it with Ctrl+C, and start it again to go on."""
     from .runs import ConfigError
@@ -230,6 +255,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("run", help="run folder, such as runs/2026-12-23_002301_walk_s0")
     p = commands.add_parser("study", help="compare several methods over several seeds")
     p.add_argument("config", help="study file, such as configs/instinct-study.toml")
+    p = commands.add_parser("deploy", help="pack a brain and its training data for a real robot")
+    p.add_argument("brain", help="brain file, such as runs/.../brain.pt or brains/name.json")
+    p.add_argument("--robot", help="default: the machine it was made for")
+    p.add_argument("--out", help="zip file to write")
     commands.add_parser("doctor", help="check that this computer is ready to train")
     p = commands.add_parser("eval", help="test a trained brain")
     p.add_argument("brain", help="brain file, such as runs/.../brain.pt")
@@ -244,6 +273,8 @@ def main(argv: list[str] | None = None) -> int:
         return torture(args.brain)
     if args.command == "train":
         return train(args.config, args.seed, args.steps, args.runs)
+    if args.command == "deploy":
+        return deploy(args.brain, args.robot, args.out)
     if args.command == "study":
         return study(args.config)
     if args.command == "resume":

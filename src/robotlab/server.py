@@ -11,6 +11,9 @@ import dataclasses
 import json
 import re
 import secrets
+import subprocess
+import sys
+import tempfile
 import threading
 from contextlib import asynccontextmanager
 from http.cookies import SimpleCookie
@@ -39,6 +42,7 @@ from .view import mesh_bytes, scene_description
 from .workbench import try_out
 from .worlds import KINDS, PRESETS, World, WorldError
 
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 WEB_DIR = Path(__file__).parent / "web_dist"
 WORLDS = Path("worlds")
 SAFE_NAME = re.compile(r"[\w][\w \-]{0,39}")
@@ -408,6 +412,31 @@ def create_app(
             raise HTTPException(404, "The resting rule is built in, so there is nothing to export.")
         name = re.sub(r"[^\w\- ]+", "_", id.removeprefix("design:"))
         return FileResponse(brain["path"], filename=name + Path(brain["path"]).suffix)
+
+    @app.get("/api/deploy/{id:path}")
+    def deploy_brain(id: str):
+        """A pack for a real robot. Made by another program, because it runs the brain's own code."""
+        brain, robot = find_brain(id, session.stage["robot"])
+        if brain["path"] is None:
+            raise HTTPException(404, "The resting rule is built in, so there is nothing to export.")
+        name = re.sub(r"[^\w\-]+", "_", id.removeprefix("design:")) + "-for-a-real-robot.zip"
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / "pack.zip"
+            command = [sys.executable, "-m", "robotlab.cli", "deploy", brain["path"]]
+            try:
+                done = subprocess.run(
+                    [*command, "--robot", robot, "--out", str(out)],
+                    check=False, capture_output=True, text=True, timeout=180, creationflags=NO_WINDOW,
+                )  # fmt: skip
+            except subprocess.TimeoutExpired:
+                raise HTTPException(422, "It took too long to try this brain out.") from None
+            if done.returncode:
+                raise HTTPException(
+                    422, done.stdout.strip()[-500:] or "This brain can't be exported."
+                )
+            data = out.read_bytes()
+        headers = {"Content-Disposition": f'attachment; filename="{name}"'}
+        return Response(data, media_type="application/zip", headers=headers)
 
     @app.post("/api/import", status_code=201)
     async def import_brain(request: Request, name: str):

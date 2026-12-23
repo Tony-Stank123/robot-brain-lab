@@ -13,7 +13,7 @@ import {
 import { SensorTicks } from "./Build";
 import type { Editor } from "./designs";
 import { Chart } from "./Chart";
-import { Pick, Slider } from "./ui";
+import { Pick, RealRobot, Slider } from "./ui";
 import { duration, millions, minutesAt, timeLeft } from "./chart-maths";
 
 interface Props {
@@ -332,6 +332,7 @@ function RunPanel({ kinds, setup, runId, open, watching, watch }: Props & { runI
         {!follow && (
           <button onClick={() => setFollow(true)}>Watch the newest brain</button>
         )}
+        {newest !== null && !isActive(run.state) && <RealRobot brain={`${runId}/${watched ?? newest}`} />}
       </div>
 
       <h3>{words.can}</h3>

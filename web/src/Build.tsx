@@ -2,7 +2,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ask, usePolled, type BrainChoice, type Machine } from "./api";
 import { firstCode, FIRST_SENSOR, type Design, type Drawing, type Editor, type Problem } from "./designs";
-import { Pick, Warning } from "./ui";
+import { Pick, RealRobot, Warning } from "./ui";
 
 const Blocks = lazy(() => import("./Blocks"));
 const Code = lazy(() => import("./Code"));
@@ -183,6 +183,7 @@ export function Build({ machine, running, watch, hybrid }: Props) {
                 <a className="button" href={`/api/export/${encodeURIComponent(id)}`} download>
                   Export
                 </a>
+                <RealRobot brain={id} />
                 <button
                   onClick={() => {
                     if (!confirm(`Delete "${design.name}"? This can't be undone.`)) return;
