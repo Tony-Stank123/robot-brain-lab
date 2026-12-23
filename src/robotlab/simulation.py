@@ -82,6 +82,7 @@ class Simulation:
             motor: int(np.flatnonzero(order == i)[0]) for i, motor in enumerate(self.robot.motors)
         }
         self.set_grip(world.grip)
+        self._gravity = self.model.opt.gravity.copy()
         self._own_mass = float(self.model.body_mass[self.trunk])
         self.load, self.slope = 0.0, 0.0
         self.target_height = self.robot.standing_height  # only used by machines that fly
@@ -179,8 +180,10 @@ class Simulation:
         Tilting gravity instead of the floor is exactly the same for a flat floor without end.
         """
         self.slope = degrees
-        angle, g = math.radians(degrees), float(np.linalg.norm(self.model.opt.gravity))
-        self.model.opt.gravity[:] = -g * math.sin(angle), 0, -g * math.cos(angle)
+        self.model.opt.gravity[:] = self._gravity
+        if degrees:
+            angle, g = math.radians(degrees), float(np.linalg.norm(self._gravity))
+            self.model.opt.gravity[:] = -g * math.sin(angle), 0, -g * math.cos(angle)
 
     def shove(self, sideways: float, forward: float = 0.0) -> None:
         """Knock the body with a sudden change of speed, in m/s, as the machine sees directions."""

@@ -112,8 +112,10 @@ def test_a_hill_and_a_load_are_felt_and_can_be_taken_away():
     import numpy as np
 
     from robotlab.library import rest_brain
+    from robotlab.physics import physics_hash
 
     sim = Simulation("unitree_go1", rest_brain("unitree_go1"))
+    healthy = physics_hash(sim.model)
     before, mass = sim.observe()["gravity"].clone(), sim.model.body_subtreemass[0]
     sim.set_slope(10)
     felt = sim.observe()["gravity"][0]
@@ -124,7 +126,7 @@ def test_a_hill_and_a_load_are_felt_and_can_be_taken_away():
     sim.heal()
     np.testing.assert_allclose(sim.observe()["gravity"], before, atol=1e-6)
     assert sim.model.body_subtreemass[0] == pytest.approx(mass)
-    assert sim.model.opt.gravity.tolist() == [0, 0, -9.81]
+    assert physics_hash(sim.model) == healthy
 
 
 def test_a_load_presses_harder_on_the_ground():
