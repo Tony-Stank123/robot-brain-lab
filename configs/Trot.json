@@ -1,0 +1,63 @@
+{
+  "format": "robotlab/design",
+  "version": 1,
+  "name": "Trot",
+  "robot": "unitree_go1",
+  "kind": "blocks",
+  "sensors": {},
+  "blocks": {
+    "nodes": [
+      {
+        "id": "b1",
+        "kind": "sense",
+        "settings": {
+          "sense": "command.0"
+        },
+        "x": 40,
+        "y": 40
+      },
+      {
+        "id": "b2",
+        "kind": "sense",
+        "settings": {
+          "sense": "command.1"
+        },
+        "x": 40,
+        "y": 150
+      },
+      {
+        "id": "b3",
+        "kind": "sense",
+        "settings": {
+          "sense": "command.2"
+        },
+        "x": 40,
+        "y": 260
+      },
+      {
+        "id": "move",
+        "kind": "trot",
+        "settings": {},
+        "x": 380,
+        "y": 90
+      }
+    ],
+    "links": [
+      {
+        "from": "b1",
+        "to": "move",
+        "port": "forward"
+      },
+      {
+        "from": "b2",
+        "to": "move",
+        "port": "side"
+      },
+      {
+        "from": "b3",
+        "to": "move",
+        "port": "turn"
+      }
+    ]
+  }
+}

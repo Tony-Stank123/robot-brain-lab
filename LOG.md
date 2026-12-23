@@ -165,3 +165,17 @@ so it fails the walking test on its own. Four searches for better numbers didn't
 **Not finished.** The Build screen compiles but hasn't been tried in a browser. The Train screen has no controls yet for
 hybrids, sensors, worlds or injuries, although the server accepts them, and "Train on top of it" leads nowhere. Not started:
 Lab Mode, the real-robot export, the experiment, REPORT.md and the demo script.
+
+## 2026-12-23, morning: the experiment is fixed before it runs
+
+- **Overnight pilots** (one dog each, seed 0, 15 million steps, both with a 3 Hz clock): the hybrid first passed the walking test
+  at 2.6 million steps, and learning only at 9.9 million. One seed proves nothing, but it did show me which way the result may go,
+  so the real study uses seeds 10 to 14, which nobody has looked at.
+- **Rover:** trained for 15 million steps, 10 of 10 from 5.0 million on. The trained drone and rover now ship with the app.
+- **Study design** (`configs/instinct-study.toml`, committed before the first run): instinct only, learning only and hybrid,
+  5 seeds, 20 million steps, the same clock, rewards and settings, tested about every million steps.
+- **Changes from PLAN section 7, made before any result:** 20 million steps instead of 50, because dogs walked by 12 million.
+  Retraining is one 5-million-step run per dog in which each copy has a random leg limp, instead of a separate run per leg.
+  That is cheaper, and harder, because the brain isn't told which leg is limp. Each leg is still tested in turn.
+- **Known weakness:** I tuned the Trot instinct by hand-written search on the same kind of walking the test uses. That effort is a
+  cost that learning only doesn't have. The searches are described above.

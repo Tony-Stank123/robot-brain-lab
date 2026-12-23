@@ -1,0 +1,22 @@
+# Does a hand-written instinct help a dog learn? PLAN.md section 7 explains the design.
+# Run it with: robotlab study configs/instinct-study.toml
+name = "instinct"
+seeds = [10, 11, 12, 13, 14]   # not used while the instinct or settings were being chosen
+
+[base]                # the same for both learned methods
+robot = "unitree_go1"
+steps = 20_000_000
+save_every = 10       # test a saved brain about every million steps
+rhythm = 3.0          # both feel the clock the instinct uses, so a clock alone can't explain a win
+
+[methods.instinct]
+only = "Trot.json"    # nothing is trained
+
+[methods.learning]
+
+[methods.hybrid]
+instinct = "Trot.json"
+
+[retrain]             # a little more practice, with a different leg limp for each dog
+injury = "any"
+steps = 5_000_000

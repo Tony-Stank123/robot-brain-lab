@@ -87,6 +87,25 @@ def train(config: str, seed: int | None, steps: int | None, folder: str) -> int:
     return 0
 
 
+def study(config: str) -> int:
+    """Compare several ways of making a brain. Stop it with Ctrl+C, and start it again to go on."""
+    from .runs import ConfigError
+    from .study import STUDIES, Study, run_study, table
+
+    try:
+        plan = Study.load(config)
+        done = run_study(plan, say=lambda text: print(text, flush=True))
+    except KeyboardInterrupt:
+        print("Stopped. Run the same command to go on.")
+        return 1
+    except (ConfigError, RuntimeError) as e:
+        print(e)
+        return 1
+    print(table(done))
+    (STUDIES / plan.name / "summary.md").write_text(table(done) + "\n", encoding="utf8")
+    return 0
+
+
 def resume(run: str) -> int:
     from .train import run_training
 
@@ -209,6 +228,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--runs", default="runs", help="folder for run records")
     p = commands.add_parser("resume", help="continue a paused or interrupted training run")
     p.add_argument("run", help="run folder, such as runs/2026-12-23_002301_walk_s0")
+    p = commands.add_parser("study", help="compare several methods over several seeds")
+    p.add_argument("config", help="study file, such as configs/instinct-study.toml")
     commands.add_parser("doctor", help="check that this computer is ready to train")
     p = commands.add_parser("eval", help="test a trained brain")
     p.add_argument("brain", help="brain file, such as runs/.../brain.pt")
@@ -223,6 +244,8 @@ def main(argv: list[str] | None = None) -> int:
         return torture(args.brain)
     if args.command == "train":
         return train(args.config, args.seed, args.steps, args.runs)
+    if args.command == "study":
+        return study(args.config)
     if args.command == "resume":
         return resume(args.run)
     if args.command == "doctor":
