@@ -193,6 +193,8 @@ def create_app(
                 raise KeyError(id)
             return brain_choice(id, path.stem, str(path)), brain_about(path)["robot"]
         run, _, steps = id.partition("/")
+        if not steps.isdecimal():
+            raise KeyError(id)
         path = jobs.brain_file(run, int(steps))
         label = f"Trained here, {int(steps) / 1e6:.1f} million steps"
         return brain_choice(id, label, str(path)), jobs.robot_of(run)

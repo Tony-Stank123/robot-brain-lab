@@ -321,6 +321,7 @@ def test_a_pack_for_a_real_robot_can_be_downloaded(client):
         n.split("/")[1] for n in names
     }
     assert client.get("/api/deploy/stand").status_code == 404
+    assert client.get("/api/deploy/nothing/brain.pt").status_code == 404
 
 
 def test_the_lab_starts_runs_with_everything_open(client, monkeypatch):

@@ -42,7 +42,7 @@ body {
 .more[open] > summary {
   margin-bottom: 0.5rem;
 }
-.more::details-content {
+.more[open]::details-content {
   display: contents;
 }
 .more > * {
@@ -94,6 +94,9 @@ nav a:hover {
 nav a[aria-current] {
   color: var(--chalk);
   border-color: var(--marigold);
+}
+.help[hidden] {
+  display: none;
 }
 .help {
   display: grid;
@@ -895,5 +898,15 @@ input[type="checkbox"] {
   }
   .feet {
     display: none;
+  }
+  nav a,
+  .building nav a {
+    padding-inline: 0.45rem;
+  }
+  .row:has(> input) {
+    flex-wrap: wrap;
+  }
+  .row > input {
+    flex: 1 1 100%;
   }
 }

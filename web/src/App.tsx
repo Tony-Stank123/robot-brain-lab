@@ -84,8 +84,9 @@ export function App() {
             </a>
           ))}
         </nav>
-        {machine && screen !== "build" && screen !== "lab" && (
-          <div className="help">
+        {machine && (
+          // Only hidden, not removed, so that missions done on the Build screen still count
+          <div className="help" hidden={screen === "build" || screen === "lab"}>
             <About machine={machine} />
             <Missions status={status} shoved={shoved} />
           </div>
