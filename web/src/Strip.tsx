@@ -15,7 +15,8 @@ const LEFT = 34; // room for the numbers beside a chart
 const colour = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 export function Strip({ machine, buffer }: { machine: Machine; buffer: FrameBuffer | null }) {
-  const steers = useStatus((s) => isRunning(s) && !!s.brain?.steers);
+  const seeks = useStatus((s) => !!s.flag?.seeks);
+  const steers = useStatus((s) => isRunning(s) && !!s.brain?.steers) && !seeks;
   const second = {
     legs: <Steps machine={machine} buffer={buffer} />,
     wheels: <Turning machine={machine} buffer={buffer} />,
@@ -24,8 +25,8 @@ export function Strip({ machine, buffer }: { machine: Machine; buffer: FrameBuff
   return (
     <section className="strip" aria-label="Controls and measurements">
       <div className="strip-row">
-        <DrivePad machine={machine} steers={steers} />
-        <Speed machine={machine} buffer={buffer} />
+        <DrivePad machine={machine} steers={steers} seeks={seeks} />
+        <Speed machine={machine} buffer={buffer} seeks={seeks} />
         {machine.kind === "legs" && machine.feet.length !== 4 ? <Turning machine={machine} buffer={buffer} /> : second}
         <Numbers />
       </div>
@@ -34,7 +35,7 @@ export function Strip({ machine, buffer }: { machine: Machine; buffer: FrameBuff
 }
 
 /** Steer by dragging, or by holding the arrow keys. */
-function DrivePad({ machine, steers }: { machine: Machine; steers: boolean }) {
+function DrivePad({ machine, steers, seeks }: { machine: Machine; steers: boolean; seeks: boolean }) {
   const [fast, , sharp] = machine.steer_limits;
   const asked = useStatus((s) => s.asked ?? [0, 0, 0]);
   const wanted = useStatus((s) => s.target_height ?? 1);
@@ -60,7 +61,13 @@ function DrivePad({ machine, steers }: { machine: Machine; steers: boolean }) {
       <div
         className="pad"
         ref={pad}
-        data-tip={steers ? "Drag to drive, or hold the arrow keys. Shift goes faster" : "This brain can't be steered"}
+        data-tip={
+          steers
+            ? "Drag to drive, or hold the arrow keys. Shift goes faster"
+            : seeks
+              ? "It finds its own way to the flag. Move the flag on the World screen"
+              : "This brain can't be steered"
+        }
         onPointerDown={(e) => {
           if (!steers) return;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -80,7 +87,7 @@ function DrivePad({ machine, steers }: { machine: Machine; steers: boolean }) {
           <input type="range" min={-sharp} max={sharp} step={0.05} value={turn} disabled={!steers} onChange={(e) => steer(forward, Number(e.target.value))} />
         </label>
         <span className="knob" style={{ left: `${50 - (turn / sharp) * 40}%`, top: `${50 - (forward / fast) * 40}%` }} />
-        {!moving && <span className="pad-note">{steers ? "Drag to drive" : "Can't be steered"}</span>}
+        {!moving && <span className="pad-note">{steers ? "Drag to drive" : seeks ? "Follows the flag" : "Can't be steered"}</span>}
       </div>
       {machine.kind === "rotors" && (
         <label className="lift" data-tip="How high it flies">
@@ -187,7 +194,7 @@ interface ScopeProps {
   label: string;
   buffer: FrameBuffer | null;
   read: (s: Sample) => number;
-  asked: (s: Sample) => number;
+  asked: ((s: Sample) => number) | null; // null when nobody asks for anything
   range: (values: number[]) => [low: number, high: number];
   ticks: number[];
 }
@@ -195,11 +202,11 @@ interface ScopeProps {
 function Scope({ title, label, buffer, read, asked, range, ticks }: ScopeProps) {
   const canvas = useDrawn((c, w, h, now) => {
     const [mine, rival] = telemetry.map((t) => t.samples.filter((s) => s.time >= now - WINDOW - 0.1 && s.time <= now + 0.01));
-    const [low, high] = range([...mine!.map(read), ...mine!.map(asked), ...rival!.map(read)]);
+    const [low, high] = range([...mine!.map(read), ...(asked ? mine!.map(asked) : []), ...rival!.map(read)]);
     const x = (t: number) => LEFT + ((t - now + WINDOW) / WINDOW) * (w - LEFT - 4);
     const y = (v: number) => 6 + ((high - v) / (high - low)) * (h - 12);
     rulings(c, x, now, h);
-    for (const t of ticks.filter((t) => t >= low && t <= high)) {
+    for (const t of ticks.filter((t) => t >= low && t <= high && (high < 1.8 || Number.isInteger(t)))) {
       c.fillStyle = colour(t === 0 ? "--edge" : "--line");
       c.fillRect(LEFT, Math.round(y(t)), w - LEFT, 1);
       c.fillStyle = colour("--faint");
@@ -220,7 +227,7 @@ function Scope({ title, label, buffer, read, asked, range, ticks }: ScopeProps) 
     c.beginPath();
     c.rect(LEFT, 0, w - LEFT, h);
     c.clip();
-    line(mine!, asked, colour("--soft"), 1.5, [5, 4]);
+    if (asked) line(mine!, asked, colour("--soft"), 1.5, [5, 4]);
     line(rival!, read, colour("--s1"), 2);
     line(mine!, read, colour("--s0"), 2);
     c.restore();
@@ -236,7 +243,7 @@ function Scope({ title, label, buffer, read, asked, range, ticks }: ScopeProps) 
 const Key = ({ of }: { of: "a" | "asked" }) => <i className={`key ${of}`} />;
 const Lane = ({ of }: { of: "a" | "b" }) => <b className={`lane small ${of}`}>{of.toUpperCase()}</b>;
 
-function Speed({ machine, buffer }: { machine: Machine; buffer: FrameBuffer | null }) {
+function Speed({ machine, buffer, seeks }: { machine: Machine; buffer: FrameBuffer | null; seeks: boolean }) {
   const speed = useStatus((s) => (s.walking_speed ?? 0).toFixed(2));
   const asked = useStatus((s) => (s.asked?.[0] ?? 0).toFixed(2));
   const rival = useStatus((s) => (s.rival ? (s.rival.walking_speed ?? 0).toFixed(2) : null));
@@ -256,18 +263,20 @@ function Speed({ machine, buffer }: { machine: Machine; buffer: FrameBuffer | nu
               {tidy(rival)} m/s
             </span>
           )}
-          <span className="asked">
-            <Key of="asked" />
-            asked {asked}
-          </span>
+          {!seeks && (
+            <span className="asked">
+              <Key of="asked" />
+              asked {asked}
+            </span>
+          )}
         </>
       }
-      label={`Speed over the last ${WINDOW} seconds, against what you asked for`}
+      label={`Speed over the last ${WINDOW} seconds${seeks ? "" : ", against what you asked for"}`}
       buffer={buffer}
       read={(s) => s.speed}
-      asked={(s) => s.asked}
-      range={(v) => [v.some((x) => x < -0.15) ? -1.1 * fast : -0.12, 1.12 * fast]}
-      ticks={[-1, -0.5, 0, 0.5, 1]}
+      asked={seeks ? null : (s) => s.asked}
+      range={(v) => [v.some((x) => x < -0.15) ? -1.1 * fast : -0.12, Math.max(1.12 * fast, 1.08 * Math.max(...v))]}
+      ticks={[-1, -0.5, 0, 0.5, 1, 2, 3, 4, 6, 8]}
     />
   );
 }

@@ -5,13 +5,15 @@ Never edit a published suite. Add a new version (walk-flat@2) so old scores stay
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 from .brains import Brain
+from .flag import REACHED, course_for
 from .robots import load_robot
 from .simulation import Simulation, Start
+from .worlds import World
 
 
 @dataclass(frozen=True)
@@ -51,7 +53,16 @@ SUITES = {s.name: s for s in (WALK_FLAT, MOVE)}
 
 
 def suite_for(robot: str) -> Suite:
-    return WALK_FLAT if load_robot(robot).id == "unitree_go1" else MOVE
+    machine = load_robot(robot)
+    if machine.id == "unitree_go1":
+        return WALK_FLAT
+    fastest = machine.steer_limits[0]
+    if fastest >= MOVE.command[0]:
+        return MOVE
+    speed = round(
+        max(0.01, 0.7 * fastest), 1 if fastest > 0.2 else 2
+    )  # too slow for the usual test
+    return replace(MOVE, name=f"move-{speed}@1", command=(speed, 0.0, 0.0), tolerance=0.3 * speed)
 
 
 @dataclass(frozen=True)
@@ -170,6 +181,59 @@ def _count_steps(down: np.ndarray) -> list[int]:
                 air += 1
         steps.append(count)
     return steps
+
+
+FLAG_SUITE = "reach-flag@1"
+
+
+@dataclass(frozen=True)
+class FlagTrial:
+    trial: int
+    reached: bool
+    fell: bool
+    seconds: float  # until it arrived, fell or ran out of time
+
+
+@dataclass(frozen=True)
+class FlagReport:
+    trials: tuple[FlagTrial, ...]
+    allowed: float  # seconds
+    suite: str = FLAG_SUITE
+
+    @property
+    def successes(self) -> int:
+        return sum(t.reached for t in self.trials)
+
+    @property
+    def passed(self) -> bool:
+        return self.successes >= 0.9 * len(self.trials)
+
+    @property
+    def seconds(self) -> float | None:
+        """How long the tries that got there took, on average."""
+        found = [t.seconds for t in self.trials if t.reached]
+        return float(np.mean(found)) if found else None
+
+
+def flag_ended(sim: Simulation, allowed: float) -> str:
+    """Has this try ended? "reached", "fell", "slow", or nothing yet."""
+    if np.linalg.norm(sim.to_flag()) < REACHED:
+        return "reached"
+    if sim.status().fallen:
+        return "fell"
+    return "slow" if sim.data.time >= allowed - 1e-9 else ""
+
+
+def evaluate_flag(brain: Brain, robot: str, world: World, trials: int = 10) -> FlagReport:
+    """Start at the usual place, facing any way, and see whether it reaches the flag in time."""
+    sim, allowed = Simulation(robot, brain, world), course_for(world, robot).seconds
+    found = []
+    for i in range(trials):
+        sim.reset(start_for(WALK_FLAT, i, len(sim.robot.joints)))
+        while not (end := flag_ended(sim, allowed)):
+            sim.step()
+        found.append(FlagTrial(i, end == "reached", end == "fell", float(sim.data.time)))
+    return FlagReport(tuple(found), allowed)
 
 
 def evaluate(brain: Brain, robot: str, suite: Suite | None = None) -> Report:

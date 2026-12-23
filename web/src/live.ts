@@ -3,7 +3,7 @@ import { FrameBuffer, parseFrame } from "./frames";
 import type { Row } from "./telemetry";
 
 export interface Status {
-  state: "starting" | "standing" | "walking" | "moving" | "fallen" | "stopped" | "lost";
+  state: "starting" | "standing" | "walking" | "moving" | "arrived" | "late" | "fallen" | "stopped" | "lost";
   message: string;
   robot?: string;
   paused: boolean;
@@ -23,8 +23,20 @@ export interface Status {
   load?: number; // extra kilograms
   slope?: number; // degrees, uphill
   target_height?: number;
+  flag?: FlagNews | null;
   rival?: Status | null; // the second machine in the Arena
   scene?: number;
+}
+
+/** How it is doing with the flag of this world. */
+export interface FlagNews {
+  distance: number; // metres, in a straight line
+  seeks: boolean; // it finds its own way, so nobody steers it
+  allowed: number | null; // seconds for one try
+  tries: number;
+  reached: number;
+  last: number | null; // seconds
+  best: number | null;
 }
 
 export interface Brain {

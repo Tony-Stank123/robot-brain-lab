@@ -14,6 +14,7 @@ import os
 import platform
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,22 +31,25 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 
-from . import designs
+from . import designs, robots
 from .blocks import BLOCKS, motor_choices, plain_name, sense_choices, starter
 from .designs import design_code, read_design, save_design
 from .desk import TortureDesk
 from .doctor import gpu_name, training_problems
+from .flag import course_for
+from .importer import MOST_BYTES, ImportProblem, bring_in
 from .jobs import TrainingJobs
-from .learned import brain_about
+from .learned import brain_about, read_brain
 from .library import brain_facts, rest_brain
 from .pack import MISSING, PackError, TrainingPack, can_train
 from .play import REST, PlaySession, brain_choice
 from .programs import ProgramError
 from .project import code_files
 from .robots import MachineError, load_robot, robot_names
-from .runs import GOALS, ConfigError, TrainConfig, filled_in, write_json
+from .runs import GOALS, WALKER, ConfigError, TrainConfig, filled_in, write_json
 from .simulation import Simulation
 from .study import all_studies
+from .torture import NOT_FOR_FLAGS
 from .tune import TuningDesk
 from .view import mesh_bytes, scene_description
 from .workbench import try_out
@@ -99,12 +103,24 @@ class LocalOnly:
             )
 
 
+class ImportSettings(BaseModel):
+    """What you can say about a machine that you bring in. Empty means: work it out."""
+
+    model_config = ConfigDict(extra="forbid")
+    model: str = ""
+    name: str = Field("", max_length=60)
+    kind: str = ""
+    front: int = 0
+    strength: float = 1.0
+
+
 class NewRun(BaseModel):
     """What the Train screen sends. Anything unknown is refused."""
 
     model_config = ConfigDict(extra="forbid")
     goals: dict[str, float] = {}
     robot: str = "unitree_go1"
+    task: str = "steer"
     name: str = "walk"
     instinct: str = ""  # one of your designs, to train a hybrid
     correction: float = 0.5
@@ -160,6 +176,49 @@ def _behaviour(design: dict) -> tuple:
 
 def _only_ours(design: dict) -> bool:
     return design["kind"] == "blocks" and not design["sensors"]
+
+
+def _course_of(path: str | None) -> dict | None:
+    """The world a flag brain practised in."""
+    if path is None or not path.endswith(".pt"):
+        return None
+    info = read_brain(Path(path))["info"]
+    if info.get("task") != "flag":
+        return None
+    try:
+        return World.from_dict(info["world"]).to_dict()
+    except (KeyError, WorldError):
+        return None
+
+
+def _notes(folder: Path) -> list[dict]:
+    """What the app found out when a machine was brought in."""
+    try:
+        return json.loads((folder / "notes.json").read_text(encoding="utf8"))
+    except (OSError, ValueError):
+        return []
+
+
+def _split_files(body: bytes) -> dict[str, bytes]:
+    try:
+        start = 4 + int.from_bytes(body[:4], "little")
+        files = {}
+        for name, size in json.loads(body[4:start]):
+            if not isinstance(name, str) or not isinstance(size, int) or size < 0:
+                raise ValueError
+            files[name] = body[start : start + size]
+            start += size
+        if start != len(body):
+            raise ValueError
+    except (ValueError, TypeError):
+        raise HTTPException(422, "The files didn't arrive in one piece. Try again.") from None
+    return files
+
+
+def _not_while_training(jobs: TrainingJobs, machine: str) -> None:
+    active = ("starting", "running", "pausing")
+    if any(r["robot"] == machine and r["state"] in active for r in jobs.list()):
+        raise HTTPException(409, "This machine is training right now. Stop that first.")
 
 
 def _world_or_none(file: Path) -> dict | None:
@@ -235,6 +294,9 @@ def create_app(
         changes = {"brain": brain}
         if made_for != session.stage["robot"]:
             changes |= {"robot": made_for, "rival": None}
+        course = _course_of(brain["path"])
+        if course and not session.stage["world"].get("flag"):
+            changes["world"] = course  # it looks for a flag, so give it the one it practised with
         session.set_stage(**changes)
 
     def choose_rival(id: str | None) -> None:
@@ -250,6 +312,21 @@ def create_app(
         machine = load_robot(name)
         first = "walker" if machine.pretrained_path.exists() else "stand"
         session.set_stage(robot=name, brain=find_brain(first, name)[0], rival=None)
+
+    # The files of the last machine that was brought in, to change its settings without them
+    brought: dict[str, Any] = {}
+
+    def bring(files: dict[str, bytes], settings: ImportSettings, replace: str = "") -> dict:
+        try:
+            found = bring_in(files, robots.YOURS, replace=replace, **settings.model_dump())
+        except ImportProblem as e:
+            raise HTTPException(422, str(e)) from None
+        brought.clear()
+        if sum(map(len, files.values())) < 150_000_000:
+            chosen = settings.model_dump() | {"model": found["model"], "models": found["models"]}
+            brought.update(id=found["id"], files=files, settings=chosen)
+        choose_machine(found["id"])
+        return found
 
     exporting: set[subprocess.Popen] = set()  # closing the app doesn't wait for these
 
@@ -319,6 +396,9 @@ def create_app(
                         "feet": list(m.foot_names),
                         "steer_limits": m.steer_limits,
                         "pretrained": m.pretrained if m.pretrained_path.exists() else None,
+                        "imported": m.imported or None,
+                        "notes": _notes(m.folder),
+                        "settings": brought["settings"] if brought.get("id") == name else None,
                     }
                 )
             except MachineError as e:
@@ -331,6 +411,36 @@ def create_app(
             choose_machine(name)
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
+
+    @app.post("/api/machines", status_code=201)
+    async def import_machine(request: Request):
+        """Files for a new machine, one after the other, behind a list of their names and sizes."""
+        if int(request.headers.get("content-length", 0)) > MOST_BYTES:
+            raise HTTPException(413, "This is too big. Leave out what doesn't belong to it.")
+        files = _split_files(await request.body())
+        return await run_in_threadpool(bring, files, ImportSettings())
+
+    @app.post("/api/machines/{id}")
+    def change_import(id: str, settings: ImportSettings):
+        """The same files again, with other settings."""
+        if brought.get("id") != id:
+            raise HTTPException(409, "Bring its files in again to change this.")
+        _not_while_training(jobs, id)
+        return bring(brought["files"], settings, replace=id)
+
+    @app.delete("/api/machine/{id}", status_code=204)
+    def remove_machine(id: str):
+        if id not in robot_names():
+            raise HTTPException(404, "There is no machine with that name.")
+        machine = load_robot(id)
+        if not machine.imported:
+            raise HTTPException(409, "Only machines that you brought in can be removed here.")
+        _not_while_training(jobs, id)
+        if session.stage["robot"] == id:
+            choose_machine("unitree_go1")
+        if brought.get("id") == id:
+            brought.clear()
+        shutil.rmtree(machine.folder)
 
     @app.get("/api/worlds")
     def get_worlds():
@@ -348,6 +458,20 @@ def create_app(
             session.set_stage(world=World.from_dict(world).to_dict())
         except WorldError as e:
             raise HTTPException(422, str(e)) from None
+
+    @app.get("/api/way")
+    def get_way():
+        """How this machine gets to the flag, if there is one."""
+        world = World.from_dict(session.stage["world"])
+        if world.flag is None:
+            return {"flag": None}
+        course = course_for(world, session.stage["robot"])
+        return {
+            "flag": world.flag,
+            "length": round(course.length, 2),
+            "seconds": course.seconds,
+            "reachable": course.reachable,
+        }
 
     @app.post("/api/worlds/{name}", status_code=201)
     def save_world(name: str, world: dict):
@@ -370,7 +494,12 @@ def create_app(
         for run in jobs.list():
             if run["robot"] == robot and run["newest"] and not run["example"]:
                 found.append(
-                    {"id": f"{run['id']}/{run['newest']}", "run": run["id"], "steps": run["newest"]}
+                    {
+                        "id": f"{run['id']}/{run['newest']}",
+                        "run": run["id"],
+                        "steps": run["newest"],
+                        "task": run["task"],
+                    }
                 )
         for file in sorted(designs.BRAINS.glob("*.json")):
             design = _design_or_none(file)
@@ -384,8 +513,15 @@ def create_app(
                 )
         for file in sorted(designs.BRAINS.glob("*.pt")):
             with contextlib.suppress(OSError, ValueError):
-                if brain_about(file)["robot"] == robot:
-                    found.append({"id": f"file:{file.stem}", "label": file.stem, "made": "file"})
+                if (about := brain_about(file))["robot"] == robot:
+                    found.append(
+                        {
+                            "id": f"file:{file.stem}",
+                            "label": file.stem,
+                            "made": "file",
+                            "task": about["task"],
+                        }
+                    )
         return [*found, {"id": "stand", "label": REST["label"]}]
 
     # Designing brains. Nothing here runs your code: `try_out` starts another program for that.
@@ -648,6 +784,8 @@ def create_app(
         try:
             for id in ask.brains:
                 brain, made_for = find_brain(id, session.stage["robot"])
+                if _course_of(brain["path"]):
+                    raise HTTPException(422, NOT_FOR_FLAGS)
                 desk.add(id, brain, made_for)
         except (KeyError, ValueError):
             raise HTTPException(404, "No such brain") from None
@@ -699,8 +837,10 @@ def create_app(
             values["instinct"], problem = try_out("instinct", design)
             if problem:
                 raise HTTPException(422, problem["message"])
-        if new.start_from:  # the network can only go on with the same senses it already has
+        earlier = None
+        if new.start_from and new.start_from != WALKER:
             earlier = run_action(jobs.config, new.start_from)
+        if earlier and earlier.task == new.task:  # go on with exactly the same senses
             for name in (
                 "robot",
                 "rhythm",

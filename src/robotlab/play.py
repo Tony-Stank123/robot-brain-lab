@@ -13,6 +13,7 @@ from .robots import load_robot
 
 COMMANDS = ("pause", "resume", "restart", "heal")
 GET_UP_AFTER = 2.0  # seconds on the ground before starting again
+SHOW_THE_END = 1.6  # seconds it waits at the flag, before the next try
 LYING = 0.45  # a machine with legs is on its belly below this share of its standing height
 LYING_FOR = 1.0  # seconds it may take to get up again before that counts as a fall
 STATUS_EVERY = 5  # frames between status messages: 10 per second
@@ -35,9 +36,22 @@ class Player:
         self.sim, self.brain = sim, brain
         self.speed = self.turning = self.down_for = self.low_for = 0.0
         self.samples: list[list[float]] = []  # every step since the last status, for the charts
+        self.tries = self.reached = 0
+        self.last = self.best = None  # seconds
+        self.wait, self.ended = 0.0, ""  # after the end of a try, it stands still for a moment
+        self.allowed = None
+        if sim.world.flag and sim.seeks:
+            from .flag import course_for
+
+            self.allowed = course_for(sim.world, sim.robot.id).seconds
 
     def step(self) -> None:
         sim = self.sim
+        if self.wait > 0:
+            self.wait -= sim.decision_seconds
+            if self.wait <= 0:
+                self.restart()
+            return
         sim.step()
         s = sim.status()
         self.speed += (sim.body_velocity()[0] - self.speed) * 0.04
@@ -49,29 +63,62 @@ class Player:
         self.low_for = self.low_for + sim.decision_seconds if low else 0.0
         self.down_for = self.down_for + sim.decision_seconds if self.down(s) else 0.0
         if self.down_for > GET_UP_AFTER:
+            self.tries += 1
             self.restart()
+        elif sim.world.flag:
+            self._watch_the_flag()
+
+    def _watch_the_flag(self) -> None:
+        from .evaluate import flag_ended
+
+        end, now = flag_ended(self.sim, self.allowed or math.inf), float(self.sim.data.time)
+        if end not in ("reached", "slow"):
+            return  # after a fall, it lies there for a moment first
+        self.tries += 1
+        self.ended, self.wait = end, SHOW_THE_END
+        if end == "reached":
+            self.reached += 1
+            self.last, self.best = now, min(now, self.best or math.inf)
 
     def down(self, status) -> bool:
         return status.fallen or self.low_for > LYING_FOR
 
     def restart(self) -> None:
         self.sim.reset()
-        self.speed = self.turning = self.down_for = self.low_for = 0.0
+        self.speed = self.turning = self.down_for = self.low_for = self.wait = 0.0
+        self.ended = ""
+
+    def _flag(self) -> dict | None:
+        if not self.sim.world.flag:
+            return None
+        return {
+            "distance": round(math.hypot(*self.sim.to_flag()), 2),
+            "seeks": self.sim.seeks,  # it finds its own way, so you don't steer it
+            "allowed": self.allowed,  # seconds
+        } | {name: getattr(self, name) for name in ("tries", "reached", "last", "best")}
 
     def describe(self) -> dict:
         sim, s, name = self.sim, self.sim.status(), self.sim.robot.name
         forward, sideways, turn = sim.command
         can_steer, kind = self.brain["steers"], sim.robot.kind
-        if self.down(s):
+        # With many legs, one of them may hang in the air while it stands perfectly well
+        steady = 2 * sum(s.feet_down) > len(s.feet_down) or all(s.feet_down)
+        if self.ended == "reached":
+            state, message = "arrived", f"{name} reached the flag in {self.last:.1f} s"
+        elif self.ended == "slow":
+            state, message = "late", f"{name} ran out of time"
+        elif self.down(s):
             state = "fallen"
             message = f"{name} has crashed" if sim.robot.flies else f"{name} has fallen over"
+        elif sim.seeks and sim.world.flag:
+            state, message = "walking", f"{name} is looking for the flag"
         elif (forward or sideways) and can_steer and abs(self.speed) > 0.1:
             state, message = "walking", f"{name} is {_MOVING[kind]}"
         elif turn and can_steer and (kind != "legs" or not all(s.feet_down)):
             state, message = "walking", f"{name} is turning"
         elif sim.robot.flies:
             state, message = "standing", f"{name} is hovering"
-        elif all(s.feet_down) and s.tilt_degrees < 5:
+        elif steady and s.tilt_degrees < 5:
             state, message = "standing", f"{name} is standing"
         else:
             state, message = "moving", f"{name} is finding its balance"
@@ -87,6 +134,7 @@ class Player:
             "turning": self.turning,  # rad/s, averaged the same way
             "samples": samples,  # time, speed, turning, height, and one bit for each foot that is down
             "brain": self.brain,
+            "flag": self._flag(),
         }
 
 
@@ -126,7 +174,7 @@ def _run(stage: dict, pipe: Connection) -> None:
                         "paused": paused,
                         "time": players[0].sim.data.time,
                         "speed": speed,  # 1.0 means real time
-                        "asked": list(command),
+                        "asked": list(players[0].sim.asked),
                         "problem": problem,
                         "weak": weak,
                         "grip": grip,

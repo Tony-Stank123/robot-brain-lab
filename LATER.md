@@ -3,7 +3,7 @@
 Ideas deliberately left out of version 1.
 
 **From the brief**
-- Humanoids, and arms that pick things up (they need a task of their own)
+- Arms that pick things up (they need a task of their own)
 - Accounts, cloud training, mobile app
 - Walking on rough ground, stairs and gaps
 
@@ -34,3 +34,11 @@ Ideas deliberately left out of version 1.
 - More than one language
 - A button to remove only the training parts
 - Repeat the study with other instincts, more seeds, and longer practice with limp legs
+
+**Found with the flag and imported machines**
+- A new random course for every copy in training, so that a brain learns courses in general
+- Flags on top of stairs and ramps, and several flags in a row
+- Stay at the flag after arriving, instead of starting again
+- Read xacro and SDF files directly
+- Tank tracks, and machines that swim or glide
+- Show whether an imported motor is stronger than the real one, from its data sheet

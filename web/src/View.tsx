@@ -106,9 +106,27 @@ function State({ problem }: { problem: string | null }) {
         {message}
       </p>
       {state === "lost" && <p className="small soft">Check that the Robot Brain Lab window is still open. Trying again every second.</p>}
+      <FlagScore />
       {slow !== null && <p className="small soft">Running at {slow}% speed, because this computer is busy.</p>}
       {trouble && <Notice kind="bad">{trouble}</Notice>}
     </div>
+  );
+}
+
+/** How often it got to the flag, and how fast. */
+function FlagScore() {
+  const flag = useStatus((s) => (s.flag ? { ...s.flag, distance: Math.round(s.flag.distance * 10) / 10 } : null));
+  if (!flag) return null;
+  return (
+    <p className="small flag-score">
+      <span>{flag.distance.toFixed(1)} m to the flag</span>
+      {flag.tries > 0 && (
+        <span className="soft">
+          reached {flag.reached} of {flag.tries}
+          {flag.best !== null && `, best ${flag.best.toFixed(1)} s`}
+        </span>
+      )}
+    </p>
   );
 }
 

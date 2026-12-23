@@ -5,7 +5,7 @@ pay for anything. This isn't legal advice.
 
 ## Where it stands
 
-The app works on the PC it was made on. Nobody else has used it yet. That is why it is version 0.9.0 and not 1.0.
+The app works on the PC it was made on. Nobody else has used it yet. That is why it is version 0.10.0 and not 1.0.
 
 | Ready | Not ready |
 |---|---|
@@ -74,7 +74,8 @@ Every part that is shipped or downloaded allows selling, as long as its licence 
 > - Build worlds with ramps, stairs, walls and ice
 > - Test it: shoves, slippery floors, broken legs
 > - See the code behind every brain, and export it as a project for GitHub
-> - Three machines: a robot dog, a drone and a rover
+> - Three machines: a robot dog, a drone and a rover. Or bring in your own as a URDF or MuJoCo file
+> - Place a flag, and train a machine to reach it past obstacles
 >
 > Everything runs on your PC. No account, and nothing is sent anywhere.
 >

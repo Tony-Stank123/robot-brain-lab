@@ -36,7 +36,7 @@ export interface Lesson {
 
 const speed = (s: Status) => Math.abs(s.walking_speed ?? 0);
 const made = (s: Status) => !!s.brain?.id.startsWith("design:");
-const fromRun = (s: Status) => (/^(\d{4}-|example-).*\/(\d+)$/.exec(s.brain?.id ?? "") ? Number(s.brain!.id.split("/")[1]) : null);
+const fromRun = (s: Status) => (/^(\d{4}-|example-walk).*\/(\d+)$/.exec(s.brain?.id ?? "") ? Number(s.brain!.id.split("/")[1]) : null);
 const whole = (s: Status) => (s.grip ?? 1) >= 0.8 && !s.load && !s.slope && !Object.keys(s.weak ?? {}).length;
 
 export const LESSONS: Lesson[] = [

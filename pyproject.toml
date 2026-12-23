@@ -1,6 +1,6 @@
 [project]
 name = "robotlab"
-version = "0.9.0"
+version = "0.10.0"
 description = "Robot Brain Lab: design, train and test robot brains in simulation"
 requires-python = "==3.12.*"
 dependencies = [

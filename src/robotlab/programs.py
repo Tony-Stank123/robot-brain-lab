@@ -47,6 +47,7 @@ class Surroundings:
     joint_speeds: Tensor
     feet_down: Tensor  # 1 for each foot or wheel on the ground, else 0
     distances: Tensor  # 16 beams all around, up to 4 m. The first points ahead, then anticlockwise
+    flag: Tensor  # 2: how many metres ahead and to the left the flag is. 0 if there is none
 
 
 SURROUNDINGS = tuple(f.name for f in fields(Surroundings))
@@ -283,6 +284,7 @@ def example_surroundings(n: int, joints: int, feet: int, seed: int = 0) -> Surro
         "joint_speeds": joints,
         "feet_down": feet,
         "distances": BEAMS,
+        "flag": 2,
     }
     values = {k: torch.randn(n, size, generator=made) for k, size in sizes.items()}
     values["distances"] = 4 * torch.rand(n, BEAMS, generator=made)

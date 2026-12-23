@@ -151,7 +151,11 @@ def test_steering_and_brain_choice_over_the_socket(client):
         ws.send_text(json.dumps({"steer": "fast"}))  # ignored
         for _ in range(100):
             status = json.loads(receive(ws, "text"))
-            if status["brain"]["id"] == "stand" and status["asked"] == [0, 0, 0.5]:
+            if (
+                status["brain"]
+                and status["brain"]["id"] == "stand"
+                and status["asked"] == [0, 0, 0.5]
+            ):
                 return
     raise AssertionError(status)
 
@@ -171,7 +175,10 @@ def test_training_with_bad_settings_is_explained(client):
 
 
 def test_runs_list_and_missing_run(client):
-    assert [r["id"] for r in client.get("/api/runs").json()] == ["example-walk"]
+    assert [r["id"] for r in client.get("/api/runs").json()] == [
+        "example-flag",
+        "example-walk",
+    ]
     assert client.get("/api/runs/nope").status_code == 404
     assert client.post("/api/runs/nope/continue").status_code == 404
 
@@ -536,3 +543,136 @@ def test_closing_the_app_ends_an_export_that_is_still_running(tmp_path):
         if thread is not threading.current_thread() and not thread.daemon:
             thread.join(20)
     assert time.monotonic() - closing < 3
+
+
+FLAG_WORLD = {"objects": [], "flag": [3.0, 0.5]}
+
+
+def flag_brain(path):
+    """The pre-trained walker, saved as a brain that heads for a flag."""
+    import torch
+
+    from robotlab.learned import graft, read_brain
+    from robotlab.robots import load_robot
+    from robotlab.runs import FLAG_SENSES
+
+    robot = load_robot("unitree_go1")
+    brain = graft(read_brain(robot.pretrained_path), robot.senses | {"flag": 3, "feelers": 16})
+    brain["extras"] = {"sensors": FLAG_SENSES}
+    brain["info"] = {"robot": "unitree_go1", "task": "flag", "world": FLAG_WORLD, "steps": 1}
+    torch.save(brain, path)
+
+
+def on_show(ws):
+    return (json.loads(receive(ws, "text"))["brain"] or {}).get("id")
+
+
+def test_the_way_to_the_flag_is_measured_for_the_machine_on_show(client, app):
+    client.post("/api/machine/unitree_go1")
+    client.post("/api/world", json={"objects": []})
+    assert client.get("/api/way").json() == {"flag": None}
+    client.post("/api/world", json=FLAG_WORLD)
+    way = client.get("/api/way").json()
+    assert way["flag"] == [3.0, 0.5] and way["reachable"]
+    assert 3.0 < way["length"] < 3.4 and way["seconds"] >= 10
+    assert client.get("/api/scene").json()["flag"] == [3.0, 0.5, 0.0]
+    refused = client.post("/api/world", json={"flag": [0.1, 0]})
+    assert refused.status_code == 422 and "metres" in refused.json()["detail"]
+    client.post("/api/world", json={"objects": []})
+
+
+def test_choosing_a_flag_brain_brings_its_course(client, app):
+    client.post("/api/world", json={"objects": []})
+    flag_brain(designs.BRAINS / "racer.pt")
+    try:
+        brains = {b["id"]: b for b in client.get("/api/brains").json()}
+        assert brains["file:racer"]["task"] == "flag"
+        with connect(client) as ws:
+            ws.send_text(json.dumps({"brain": "file:racer"}))
+            wait_until(lambda: on_show(ws) == "file:racer", 30)
+            flag = json.loads(receive(ws, "text"))["flag"]
+            assert flag["seeks"] and flag["allowed"] >= 10
+            assert client.get("/api/worlds").json()["now"]["flag"] == [3.0, 0.5]
+            client.post("/api/world", json={"flag": [5.0, 0.0]})  # your own flag stays
+            ws.send_text(json.dumps({"brain": "file:racer"}))
+            time.sleep(0.5)
+            assert client.get("/api/worlds").json()["now"]["flag"] == [5.0, 0.0]
+            ws.send_text(json.dumps({"brain": "walker"}))
+            wait_until(lambda: on_show(ws) == "walker", 30)
+    finally:
+        (designs.BRAINS / "racer.pt").unlink()
+        client.post("/api/world", json={"objects": []})
+
+
+def test_flag_training_can_be_asked_for(client, monkeypatch):
+    from robotlab.jobs import TrainingJobs
+
+    asked = []
+    monkeypatch.setattr(TrainingJobs, "start", lambda self, config: asked.append(config) or "a")
+    new = {"task": "flag", "world": FLAG_WORLD, "start_from": "walker", "goals": {"hurry": 2}}
+    assert client.post("/api/runs", json=new).status_code == 201
+    assert asked[0].task == "flag" and asked[0].start_from == "walker"
+    assert asked[0].goals["hurry"] == 2 and "feelers" in asked[0].sensors
+    refused = client.post("/api/runs", json={"task": "flag"})
+    assert refused.status_code == 422 and "flag" in refused.json()["detail"]
+    goals = {g["name"]: g["task"] for g in client.get("/api/goals").json()["goals"]}
+    assert goals["obey"] == "steer" and goals["hurry"] == "flag" and goals["smooth"] == ""
+
+
+def test_the_torture_test_says_that_a_flag_brain_has_its_own_test(client):
+    flag_brain(designs.BRAINS / "racer.pt")
+    try:
+        answer = client.post("/api/torture", json={"brains": ["file:racer"]})
+        assert answer.status_code == 422 and "flag" in answer.json()["detail"]
+    finally:
+        (designs.BRAINS / "racer.pt").unlink()
+
+
+# Bringing in a machine
+
+
+def parcel(files):
+    names = json.dumps([[n, len(d)] for n, d in files.items()]).encode()
+    return len(names).to_bytes(4, "little") + names + b"".join(files.values())
+
+
+def test_bringing_in_a_machine(tmp_path, monkeypatch):
+    from test_importer import cart
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "index.html").write_text("page")
+    app = create_app(port=8000, web_dir=tmp_path, runs_dir=tmp_path / "runs")
+    with TestClient(app, base_url=BASE) as client:
+        client.get("/")
+        found = client.post("/api/machines", content=parcel({"cart.urdf": cart()}))
+        assert found.status_code == 201, found.text
+        id = found.json()["id"]
+        assert (tmp_path / "machines" / id / "machine.toml").exists()
+
+        def now():
+            return next(m for m in client.get("/api/machines").json() if m["id"] == id)
+
+        assert now()["imported"] and now()["kind"] == "wheels" and now()["notes"]
+        assert now()["settings"]["front"] == 0
+        with connect(client) as ws:
+            wait_until(lambda: json.loads(receive(ws, "text")).get("robot") == id, 30)
+
+        changed = client.post(f"/api/machines/{id}", json={"name": "Digger", "strength": 2})
+        assert changed.json()["id"] == id and now()["name"] == "Digger"
+        assert client.post("/api/machines/other", json={}).status_code == 409
+
+        assert client.delete("/api/machine/rover").status_code == 409
+        assert client.delete("/api/machine/nothing").status_code in (404, 422)
+        assert client.delete(f"/api/machine/{id}").status_code == 204
+        assert not (tmp_path / "machines" / id).exists()
+        with connect(client) as ws:
+            wait_until(lambda: json.loads(receive(ws, "text")).get("robot") == "unitree_go1", 30)
+
+
+def test_a_bad_machine_is_explained_and_changes_nothing(client):
+    before = client.get("/api/machines").json()
+    answer = client.post("/api/machines", content=parcel({"a.step": b"x"}))
+    assert answer.status_code == 422 and "drawing" in answer.json()["detail"]
+    for broken in (b"", b"\x05\0\0\0[[1,2]", parcel({"a.urdf": b"abc"})[:-1]):
+        assert client.post("/api/machines", content=broken).status_code == 422
+    assert client.get("/api/machines").json() == before

@@ -8,8 +8,9 @@ import numpy as np
 import torch
 
 from .brains import Brain, Observation, checked_act
+from .flag import steer_to
 from .programs import Surroundings
-from .robots import load_robot
+from .robots import Robot, load_robot
 from .robots.base import PREFIX
 from .worlds import EMPTY, World
 
@@ -50,8 +51,8 @@ class Status:
 
 
 class Simulation:
-    def __init__(self, robot: str, brain: Brain, world: World = EMPTY):
-        self.robot = load_robot(robot)
+    def __init__(self, robot: str | Robot, brain: Brain, world: World = EMPTY):
+        self.robot = load_robot(robot) if isinstance(robot, str) else robot
         self.brain = brain
         self.world = world
         self.model = self.robot.build_model(world)
@@ -60,6 +61,7 @@ class Simulation:
         joints = [self.model.joint(PREFIX + j) for j in self.robot.joints]
         self._qpos = np.array([j.qposadr[0] for j in joints], dtype=int)
         self._qvel = np.array([j.dofadr[0] for j in joints], dtype=int)
+        self._angles = np.array([j in self.robot.angles for j in self.robot.joints], dtype=bool)
         self.trunk = self.model.body(PREFIX + self.robot.trunk).id
         self._floor = self.model.geom("terrain").id
         fixed = {f"object{i}" for i, _ in world.fixed()} | {"terrain"}
@@ -72,6 +74,8 @@ class Simulation:
             for g in range(self.model.ngeom)
             if self.model.body(body_of[g]).name.startswith(PREFIX)
         }
+        # Some parts may touch the floor without being a foot, such as a ball that slides along
+        self._own -= {self.model.geom(PREFIX + g).id for g in self.robot.skids}
         self._feet = [self.model.geom(PREFIX + g).id for g in self.robot.foot_geoms]
         self._gains = {
             name: getattr(self.model, name).copy()
@@ -114,10 +118,10 @@ class Simulation:
             "body_velocity": d.sensor(PREFIX + "imu_lin_vel").data,
             "body_rotation": d.sensor(PREFIX + "imu_ang_vel").data,
             "gravity": self._down(),
-            "joint_positions": d.qpos[self._qpos] - robot.standing_pose,
+            "joint_positions": (d.qpos[self._qpos] - robot.standing_pose)[self._angles],
             "joint_speeds": d.qvel[self._qvel],
             "last_action": self._last_action,
-            "command": self.command,
+            "command": self.wanted(),
             "height_error": [self.target_height - d.xpos[self.trunk, 2]],
         }
         obs = {k: _row(senses[k]) for k in robot.senses}
@@ -143,7 +147,43 @@ class Simulation:
             joint_speeds=_row(d.qvel[self._qvel]),
             feet_down=_row(self.ground_contact().feet),
             distances=_row(self.distances()),
+            flag=_row(self.to_flag()),
         )
+
+    @property
+    def seeks(self) -> bool:
+        """Does this brain find its own way to the flag, instead of being steered?"""
+        return getattr(self.brain, "seeks_flag", False)
+
+    @property
+    def asked(self) -> tuple[float, float, float]:
+        """What you ask of it. Nothing, while it is on its way to a flag by itself."""
+        return (0.0, 0.0, 0.0) if self.seeks and self.world.flag else self.command
+
+    def to_flag(self) -> np.ndarray:
+        """How many metres ahead and to the left the flag is, as seen from the body."""
+        if self.world.flag is None:
+            return self._pretend_flag() if self.seeks else np.zeros(2)
+        axes = self.data.xmat[self.trunk].reshape(3, 3)
+        ahead = math.atan2(axes[1, 0], axes[0, 0])
+        x, y = np.array(self.world.flag) - self.data.xpos[self.trunk, :2]
+        return np.array(
+            [math.cos(ahead) * x + math.sin(ahead) * y, math.cos(ahead) * y - math.sin(ahead) * x]
+        )
+
+    def _pretend_flag(self) -> np.ndarray:
+        """Without a flag, your steering holds one in front of its nose. So you can still drive it."""
+        most = np.array(self.robot.steer_limits)
+        forward, side, turn = np.array(self.command) / np.where(most > 0, most, 1)
+        ahead = math.hypot(forward, 0.5 * turn)
+        away = math.copysign(ahead, forward) if forward else ahead
+        return 3 * np.array([away * math.cos(turn), away * math.sin(turn) + side])
+
+    def wanted(self) -> tuple[float, ...]:
+        """What it is asked to do: your steering, or straight to the flag."""
+        if not self.seeks:
+            return self.command
+        return tuple(steer_to(_row(self.to_flag()), self.robot.steer_limits)[0].tolist())
 
     def set_grip(self, grip: float) -> None:
         """Make the floor more or less slippery. At 1 the feet decide, exactly as in training."""

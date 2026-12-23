@@ -1,5 +1,7 @@
 """Every machine must behave the same in play and in training, whatever its brain is made of."""
 
+import math
+
 import mujoco
 import numpy as np
 import pytest
@@ -8,6 +10,7 @@ import torch
 pytest.importorskip("mjlab")
 
 from robotlab.blocks import compile_blocks, starter
+from robotlab.brains import StandBrain
 from robotlab.designs import sensor_text
 from robotlab.learned import Extras, LearnedBrain
 from robotlab.physics import differences
@@ -35,7 +38,30 @@ def make_env(config):
     return LabEnv(env, robot, Extras(len(robot.motors), config.extras))
 
 
-@pytest.mark.parametrize("robot", ["drone", "rover"])
+MACHINES = ["drone", "rover", "car", "crawler", "copter"]
+
+
+@pytest.fixture(autouse=True)
+def brought_in(request, tmp_path, monkeypatch):
+    """Machines that come from a file have to learn exactly as the ones that come with the app."""
+    name = getattr(request.node, "callspec", None) and request.node.callspec.params.get("robot")
+    if name == "unitree_g1":
+        import test_importer
+
+        from robotlab.importer import bring_in
+
+        monkeypatch.setattr("robotlab.robots.YOURS", tmp_path)
+        bring_in(test_importer.from_disk(name), tmp_path, name=name.replace("_", "-"))
+    if name in ("car", "crawler", "copter"):
+        import test_importer
+
+        from robotlab.importer import bring_in
+
+        monkeypatch.setattr("robotlab.robots.YOURS", tmp_path)
+        bring_in({"robot.urdf": getattr(test_importer, name)()}, tmp_path, name=name)
+
+
+@pytest.mark.parametrize("robot", MACHINES)
 def test_physics_is_the_same_as_in_play(robot):
     from mjlab.scene import Scene
 
@@ -49,7 +75,7 @@ def test_physics_is_the_same_as_in_play(robot):
     assert ours.nq == model.nq
 
 
-@pytest.mark.parametrize("robot", ["unitree_go1", "drone", "rover"])
+@pytest.mark.parametrize("robot", ["unitree_go1", *MACHINES])
 def test_sensors_and_motors_agree_with_play(robot):
     """Copy a training robot's state into play, and compare all a sensor can feel and one step of motion."""
     from robotlab.labenv import read_surroundings
@@ -247,4 +273,133 @@ def test_your_own_rewards_give_points():
     level = 0.5 * torch.exp(-world.gravity[:, :2].square().sum(1) / 0.05)
     torch.testing.assert_close(points["own_stay_level"], level, atol=0.02, rtol=0)
     assert (points["own_keep_away"] < 0).any()  # it stands right behind a wall
+    env.close()
+
+
+FLAG = World((Object("wall", 1.5, 0.0, (1.6, 0.1, 0.5), turn=90),), flag=(3.0, 0.5))
+
+
+@pytest.mark.parametrize("robot", ["unitree_go1", "drone", "rover"])
+def test_reaching_a_flag_feels_the_same_in_play(robot):
+    from robotlab.labenv import read_surroundings
+
+    env = make_env(TrainConfig(robot=robot, robots=4, task="flag", world=FLAG.to_dict()))
+    env.reset()
+    sim = Simulation(robot, StandBrain(len(load_robot(robot).motors)), FLAG)
+    sim.brain.seeks_flag = True
+    data = env.unwrapped.scene["robot"].data
+    for i in range(4):
+        sim.data.qpos[:7] = np.r_[data.root_link_pos_w[i].numpy(), data.root_link_quat_w[i].numpy()]
+        sim.refresh()
+        around, ours = read_surroundings(env.unwrapped, env.robot), sim.surroundings()
+        assert torch.allclose(around.flag[i], ours.flag[0], atol=1e-3)
+        assert torch.allclose(around.distances[i], ours.distances[0], atol=0.02)
+        command = env.unwrapped.command_manager.get_command("twist")[i]
+        assert command.tolist() == pytest.approx(sim.wanted(), abs=1e-3)
+    env.close()
+
+
+def place(env, x, y, height):
+    """Put every training robot in one spot, facing the flag, and let one decision pass."""
+    data = env.unwrapped.scene["robot"]
+    pose = torch.tensor([[x, y, height, 1.0, 0, 0, 0]]).repeat(env.num_envs, 1)
+    data.write_root_link_pose_to_sim(pose)
+    env.unwrapped.sim.forward()
+
+
+def test_points_for_reaching_the_flag():
+    """Closer is good, arriving sooner is better, and failing costs points."""
+    env = make_env(
+        TrainConfig(robot="rover", robots=1, task="flag", world=World(flag=(3.0, 0.0)).to_dict())
+    )
+    env.reset()
+    inner, names = env.unwrapped, env.unwrapped.reward_manager.active_terms
+    still = torch.zeros(1, env.num_actions)
+
+    def points(name):
+        return float(inner.reward_manager._step_reward[0, names.index(name)]) * inner.step_dt
+
+    height = load_robot("rover").standing_height
+    place(env, 1.0, 0.0, height)
+    env.step(still)
+    place(env, 1.5, 0.0, height)
+    env.step(still)
+    assert points("closer") == pytest.approx(4 * 0.5, abs=0.1)
+    place(env, 1.0, 0.0, height)
+    env.step(still)
+    assert points("closer") == pytest.approx(-4 * 0.5, abs=0.1)
+    total = float(inner.reward_manager._step_reward[0].sum()) - points("closer") / inner.step_dt
+    assert total < 0  # standing around costs points
+
+    bonus = {}
+    for share in (0.1, 0.8):
+        place(env, 2.9, 0.0, height)
+        inner.episode_length_buf[:] = int(share * inner.max_episode_length)
+        env.step(still)
+        bonus[share] = points("arrived")
+    assert bonus[0.1] > bonus[0.8] > 4
+    place(env, 1.0, 0.0, height)
+    inner.episode_length_buf[:] = inner.max_episode_length - 1
+    env.step(still)
+    assert points("failed") == pytest.approx(-5, abs=0.1)
+    assert points("arrived") == 0
+    env.close()
+
+
+@pytest.mark.parametrize("task", ["steer", "flag"])
+def test_one_robot_with_broken_physics_starts_again_and_the_others_carry_on(task):
+    """Numbers can blow up in one of thousands of copies. That must not end the whole training."""
+    world = FLAG.to_dict() if task == "flag" else {}
+    env = make_env(TrainConfig(robot="rover", robots=4, task=task, world=world))
+    env.reset()
+    motors = torch.zeros(4, env.num_actions, device=env.device)
+    env.step(motors)
+    inside = env.unwrapped
+    inside.sim.data.qpos[1] = math.nan
+    inside.sim.data.qvel[1] = math.nan
+    obs, reward, dones, _ = env.step(motors)
+    assert dones.tolist() == [0, 1, 0, 0]
+    for _ in range(3):
+        for group in ("actor", "critic"):
+            assert torch.isfinite(obs[group]).all()
+        assert torch.isfinite(reward).all()
+        obs, reward, dones, _ = env.step(motors)
+        assert not dones.any()
+    env.close()
+
+
+def test_a_flag_brain_grows_out_of_the_pretrained_one(tmp_path):
+    """Its first decisions are the walker's own, and the finished file runs in play."""
+    from robotlab.train import train
+
+    if not torch.cuda.is_available():
+        pytest.skip("needs a graphics card")
+    config = TrainConfig(
+        robots=64, steps=64 * 24 * 3, task="flag", world=FLAG.to_dict(), start_from="walker"
+    )
+    run = train(config, tmp_path, grade=False)
+    brain = LearnedBrain.load(run / "brain.pt")
+    assert brain.seeks_flag and not brain.has_code
+    assert brain.info["world"]["flag"] == [3.0, 0.5]
+    sim = Simulation("unitree_go1", brain, FLAG)
+    start = np.linalg.norm(sim.to_flag())
+    for _ in range(100):
+        sim.step()
+    assert not sim.status().fallen
+    assert np.linalg.norm(sim.to_flag()) < start - 0.5
+
+
+@pytest.mark.parametrize("robot", ["crawler", "unitree_g1"])
+def test_staying_up_earns_points_even_while_it_still_moves_at_random(robot):
+    """Or it learns to fall over as fast as it can, because that ends the loss of points."""
+    env = make_env(TrainConfig(robot=robot.replace("_", "-"), robots=8))
+    env.reset()
+    made = torch.Generator().manual_seed(0)
+    points = []
+    for _ in range(10):  # 0.2 seconds, too short to fall
+        moves = torch.randn(8, env.num_actions, generator=made)  # how every new brain starts
+        _, reward, dones, _ = env.step(moves)
+        assert not dones.any()
+        points.append(reward.mean().item())
+    assert sum(points) > 0
     env.close()

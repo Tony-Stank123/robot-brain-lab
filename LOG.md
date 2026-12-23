@@ -287,3 +287,43 @@ second, which should repair it, but the cause is unknown.
 
 **Not checked.** Another PC, Windows 10, a PC without an NVIDIA card, other screen scalings, and what SmartScreen says. Nobody but the makers has used it. The export
 has never driven a real robot.
+
+## 2026-12-23, night: version 0.10.0, reach the flag, and bring in any robot
+
+**Asked for.** Place a flag, let the robot learn to reach it past obstacles, punish failures and reward it for getting faster. And let people import any robot or
+machine they want.
+
+**Built**
+
+- **A flag in the World screen,** and a second thing to train: reach it. The points come from getting closer by the shortest way round, from arriving, from being
+  quick, and are lost by falling or being late. The sliders "Reward being fast" and "Punish failures" change how much. The run page shows how often it gets there and
+  how long it takes.
+- **Bring in a machine:** a URDF or MuJoCo file with its shapes, a folder or a zip, chosen or dropped anywhere in the window. The app finds legs, wheels or rotors,
+  motors and a pose to stand in, says what it had to guess, and lets you correct it.
+- **An example that everyone can watch:** a dog that learned to reach the flag. It is labelled as an example, with its real test results.
+
+**Measured** (10 tries each; the table is in [docs/LAB.md](docs/LAB.md))
+
+- The pre-trained walker, steered straight at the flag, reaches it in 0 of 10 because of the walls. After 15 million steps (5 minutes) a dog reaches it in 10 of 10, first
+  in 6.8 seconds and at the end in 3.1.
+- On 18 courses it had never seen, that dog arrived in 90 of 90 tries. The courses had up to five boxes and walls. Mazes and stairs weren't tried.
+- **Against our expectation, starting from the pre-trained brain didn't help.** Dogs from nothing needed as much practice and ended up faster (2 seeds each).
+- Two machines from URDF files learned from nothing: a four-legged one to follow orders (10 of 10) and to reach the flag (10 of 10 in 2.4 seconds), and a car with steering
+  wheels to reach the flag (9 of 10).
+- **An imported humanoid (Unitree G1, 29 motors) learned to walk from nothing:** 10 of 10 on the walking test after 14.8 million steps, without a fall, at 0.47 m/s when
+  asked for 0.5. One run, stopped there. It hasn't been trained to reach a flag.
+
+**Problems found by trying it, and fixed**
+
+- One copy among thousands got impossible numbers in the rover's training, and that stopped the whole run. Such a copy now starts again, in every kind of training.
+- **The humanoid learned to fall over as fast as it could.** With 29 motors, jerky movement cost more points than it could earn, and falling ended the loss. The
+  penalty now counts per motor, and staying up earns something.
+- Exporting a brain that goes to a flag crashed, and so did one for a machine with both joints and wheels.
+- A car that steers and drives couldn't be trained, because it has two kinds of motors.
+- The torture test gave flag brains 0 points for not following orders they never learned. It now says that they have their own test.
+- The camera cut off everything taller than a dog.
+
+**Checked.** All 414 tests of the engine and 38 of the page pass. The setup file (112 MB) was installed in a trial folder. There, a six-legged machine was brought in and stood
+up, and the example dog reached the flag.
+
+**Not checked.** Other robots than the ones named here, a real drop of a folder by hand, another PC, Windows 10, and any real robot.

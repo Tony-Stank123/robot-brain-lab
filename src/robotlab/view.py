@@ -6,7 +6,7 @@ import mujoco
 import numpy as np
 
 from .robots.base import PREFIX
-from .simulation import Simulation
+from .simulation import SOLID_GROUPS, Simulation
 
 VISIBLE_GROUPS = (0, 1, 2)  # MuJoCo's own convention: groups 3 and up are for collisions only
 _HEADER = struct.Struct("<IId")  # frame number, scene version, simulated time
@@ -33,9 +33,30 @@ def lane_gap(sim: Simulation) -> float:
     return 3.0 if sim.world.objects else 1.2
 
 
+def _extent(sim: Simulation) -> tuple[float, float]:
+    """How far the machine reaches to its sides, and how tall it is, in metres."""
+    model, data, robot = sim.model, mujoco.MjData(sim.model), sim.robot
+    data.qpos[:7] = 0, 0, robot.standing_height, 1, 0, 0, 0
+    if robot.kind != "wheels":
+        data.qpos[sim._qpos] = robot.standing_pose
+    mujoco.mj_kinematics(model, data)
+    corners = np.array(np.meshgrid([-1, 1], [-1, 1], [-1, 1])).reshape(3, -1).T
+    points = [np.zeros((1, 3))]
+    for g in range(model.ngeom):
+        if model.geom_group[g] in VISIBLE_GROUPS and _is_machine(model, model.geom_bodyid[g]):
+            box = model.geom_aabb[g, :3] + corners * model.geom_aabb[g, 3:]
+            points.append(box @ data.geom_xmat[g].reshape(3, 3).T + data.geom_xpos[g])
+    points = np.concatenate(points)
+    return float(np.linalg.norm(points[:, :2], axis=1).max()), float(points[:, 2].max())
+
+
+def _is_machine(model: mujoco.MjModel, body: int) -> bool:
+    return model.body(body).name.startswith(PREFIX)
+
+
 def scene_description(sim: Simulation, version: int = 1, lanes: int = 1) -> dict:
     model, robot = sim.model, sim.robot
-    bodies = shown_bodies(sim)
+    bodies, (reach, tall) = shown_bodies(sim), _extent(sim)
     names = [model.body(b).name.removeprefix(PREFIX) for b in bodies]
     parts = []
     # Details called look_ are sites: they are seen, but have no weight and touch nothing
@@ -92,11 +113,25 @@ def scene_description(sim: Simulation, version: int = 1, lanes: int = 1) -> dict
             "licence": robot.licence,
             "citation": robot.citation,
             "height": robot.standing_height,
+            "reach": reach,
+            "tall": tall,
         },
         "bodies": names,
         "feet": list(robot.foot_names),
         "parts": parts,
+        "flag": _flag(sim),
     }
+
+
+def _flag(sim: Simulation) -> list[float] | None:
+    """Where the foot of the flag is: x, y and height. It stands on whatever is there."""
+    if sim.world.flag is None:
+        return None
+    x, y = sim.world.flag
+    top, geom = np.array([x, y, 20.0]), np.zeros(1, np.int32)
+    mujoco.mj_kinematics(sim.model, sim.data)
+    far = mujoco.mj_ray(sim.model, sim.data, top, np.array([0, 0, -1.0]), SOLID_GROUPS, 1, -1, geom)
+    return [x, y, max(0.0, 20.0 - far)]
 
 
 def mesh_bytes(model: mujoco.MjModel, mesh: int) -> bytes:

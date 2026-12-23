@@ -53,3 +53,13 @@ def test_other_machines_get_tests_that_fit_them(name):
     assert ("Slippery floor" in groups) == (name == "rover")
     result = torture(RestBrain(4), name)
     assert {g["name"] for g in result["groups"]} == groups
+
+
+def test_a_brain_that_follows_a_flag_is_not_judged_on_steering():
+    """It would score 0 for something it never learned."""
+    from robotlab.brains import StandBrain
+
+    brain = StandBrain(12)
+    brain.seeks_flag = True
+    with pytest.raises(ValueError, match="flag"):
+        torture(brain, "unitree_go1")

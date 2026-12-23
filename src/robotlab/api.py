@@ -5,7 +5,7 @@ Python program, which reads your script again.
 """
 
 from .deploy import deploy
-from .evaluate import evaluate
+from .evaluate import evaluate, evaluate_flag
 from .library import open_brain
 from .plot import plot
 from .robots import load_robot
@@ -24,6 +24,7 @@ __all__ = [
     "World",
     "deploy",
     "evaluate",
+    "evaluate_flag",
     "load_robot",
     "open_brain",
     "plot",

@@ -1,0 +1,8 @@
+{"steps": 98304, "suite": "reach-flag@1", "successes": 0, "trials": 10, "falls": 0, "seconds": null, "problems": [], "passed": false}
+{"steps": 2555904, "suite": "reach-flag@1", "successes": 0, "trials": 10, "falls": 0, "seconds": null, "problems": [], "passed": false}
+{"steps": 5013504, "suite": "reach-flag@1", "successes": 0, "trials": 10, "falls": 0, "seconds": null, "problems": [], "passed": false}
+{"steps": 7471104, "suite": "reach-flag@1", "successes": 7, "trials": 10, "falls": 0, "seconds": 6.8457142857142275, "problems": [], "passed": false}
+{"steps": 9928704, "suite": "reach-flag@1", "successes": 10, "trials": 10, "falls": 0, "seconds": 5.095999999999915, "problems": [], "passed": true}
+{"steps": 12386304, "suite": "reach-flag@1", "successes": 10, "trials": 10, "falls": 0, "seconds": 3.7239999999999434, "problems": [], "passed": true}
+{"steps": 14843904, "suite": "reach-flag@1", "successes": 10, "trials": 10, "falls": 0, "seconds": 3.0779999999999563, "problems": [], "passed": true}
+{"steps": 15040512, "suite": "reach-flag@1", "successes": 10, "trials": 10, "falls": 0, "seconds": 3.0619999999999568, "problems": [], "passed": true}

@@ -10,6 +10,9 @@ import {
   type Run,
   type RunSummary,
   type Setup,
+  type Test,
+  type Task,
+  type Way,
 } from "./api";
 import { advice } from "./advice";
 import { SensorTicks } from "./Sensors";
@@ -25,14 +28,14 @@ interface Props {
   machine: Machine;
   machines: Machine[];
   setup: Setup | null;
-  item: string | null; // "runs", a run, or on:<name of an instinct>
+  item: string | null; // "runs", "flag", a run, or on:<name of an instinct>
 }
 
 export function Train({ machine, machines, setup, item }: Props) {
   const on = item?.startsWith("on:") ? item.slice(3) : "";
   if (item === "runs") return <Runs machine={machine} />;
-  if (item && !on) return <RunPanel key={item} id={item} machines={machines} setup={setup} />;
-  return <NewRun key={`${machine.id} ${on}`} machine={machine} setup={setup} on={on} />;
+  if (item && !on && item !== "flag") return <RunPanel key={item} id={item} machines={machines} setup={setup} />;
+  return <NewRun key={`${machine.id} ${item}`} machine={machine} setup={setup} on={on} toFlag={item === "flag"} />;
 }
 
 /** What each kind of machine calls itself and its test. */
@@ -63,15 +66,24 @@ const PLAIN = {
   injury: "",
   start_from: "",
 };
-const FRESH = { goals: {} as Record<string, number>, steps: 30, inWorld: false, more: PLAIN };
+const FRESH = { task: "steer" as Task, goals: {} as Record<string, number>, steps: 30, inWorld: false, more: PLAIN };
+
+/** Finding the way to a flag starts from a brain that can already move, if there is one. That takes minutes instead of hours. */
+const flagDraft = (machine: Machine): typeof FRESH => ({
+  ...FRESH,
+  task: "flag",
+  steps: machine.pretrained ? 15 : 30,
+  more: { ...PLAIN, start_from: machine.pretrained ? "walker" : "" },
+});
 
 /** What you were setting up, for each machine. It is still there when you come back to this screen. */
 const drafts = new Map<string, typeof FRESH>();
 
-function NewRun({ machine, setup, on }: { machine: Machine; setup: Setup | null; on: string }) {
+function NewRun({ machine, setup, on, toFlag }: { machine: Machine; setup: Setup | null; on: string; toFlag: boolean }) {
   const words = WORDS[machine.kind];
   const [draft, setDraft] = useState(() => {
     const kept = drafts.get(machine.id) ?? FRESH;
+    if (toFlag && kept.task !== "flag") return flagDraft(machine);
     return on ? { ...kept, more: { ...kept.more, start_from: "", instinct: on } } : kept;
   });
   const change = (part: Partial<typeof FRESH>) => {
@@ -79,7 +91,8 @@ function NewRun({ machine, setup, on }: { machine: Machine; setup: Setup | null;
     drafts.set(machine.id, next);
     setDraft(next);
   };
-  const { goals, steps, inWorld, more } = draft;
+  const { task, goals, steps, inWorld, more } = draft;
+  const fresh = task === "flag" ? flagDraft(machine) : FRESH;
   const set = (part: Partial<typeof PLAIN>) => change({ more: { ...more, ...part } });
   const editor = usePolled<Editor>(`editor?for=${machine.id}`, 60, () => false);
   const brains = usePolled<BrainChoice[]>(`brains?for=${machine.id}`, 60, () => false);
@@ -90,6 +103,11 @@ function NewRun({ machine, setup, on }: { machine: Machine; setup: Setup | null;
     addEventListener("focus", computer.refresh);
     return () => removeEventListener("focus", computer.refresh);
   }, []);
+  const scene = useStatus((s) => s.scene);
+  const [way, setWay] = useState<Way | null>(null);
+  useEffect(() => {
+    if (task === "flag") ask<Way>("way").then(setWay, complain);
+  }, [task, scene, machine.id]);
   const parts = useParts();
   const [starting, setStarting] = useState(false);
 
@@ -98,16 +116,16 @@ function NewRun({ machine, setup, on }: { machine: Machine; setup: Setup | null;
   const earlier = (runs.value ?? []).filter((r) => r.robot === machine.id && r.can_build_on);
   const measured = runs.value?.find((r) => !r.example && r.steps_per_second)?.steps_per_second ?? null;
   const minutes = 1 + timeLeft(0, steps * 1e6, measured ?? 55_000)!;
-  const changed = JSON.stringify(draft) !== JSON.stringify(FRESH);
+  const changed = JSON.stringify(draft) !== JSON.stringify(fresh);
   const cannot = computer.value?.can_train === false;
   const ready = !parts || parts.state === "there";
 
   const start = async () => {
     setStarting(true);
     try {
-      const world = inWorld ? (await ask<{ now: object }>("worlds")).now : {};
-      const name = more.injury ? "injured" : more.instinct ? "hybrid" : words.verb;
-      const { id } = await ask<{ id: string }>("runs", { ...more, name, world, goals, robot: machine.id, steps: steps * 1e6 });
+      const world = inWorld || task === "flag" ? (await ask<{ now: object }>("worlds")).now : {};
+      const name = task === "flag" ? "flag" : more.injury ? "injured" : more.instinct ? "hybrid" : words.verb;
+      const { id } = await ask<{ id: string }>("runs", { ...more, task, name, world, goals, robot: machine.id, steps: steps * 1e6 });
       location.hash = `train/${encodeURIComponent(id)}`;
     } catch (e) {
       complain(e);
@@ -126,6 +144,13 @@ function NewRun({ machine, setup, on }: { machine: Machine; setup: Setup | null;
         </p>
       </header>
       <Parts at="new" />
+      <Choice
+        name="What should it learn?"
+        options={[["Go where I steer", "steer"], ["Reach the flag", "flag"]] as const}
+        value={task}
+        onChange={(to) => change(to === "flag" ? flagDraft(machine) : FRESH)}
+      />
+      {task === "flag" && <Course machine={machine} way={way} />}
       {cannot && (
         <Notice kind="warn">
           <p>
@@ -134,7 +159,7 @@ function NewRun({ machine, setup, on }: { machine: Machine; setup: Setup | null;
           </p>
         </Notice>
       )}
-      {setup?.goals.map((g) => (
+      {setup?.goals.filter((g) => g.task === "" || g.task === task).map((g) => (
         <Slider
           key={g.name}
           {...g}
@@ -147,25 +172,37 @@ function NewRun({ machine, setup, on }: { machine: Machine; setup: Setup | null;
       ))}
       <Slider
         plain="Practice"
-        help="More practice usually means steadier movement. In our tests, the dog first walked after about 12 million."
+        help={
+          task === "flag"
+            ? "More practice makes it faster and more reliable. In our tests, the dog reached the flag every time after about 10 million, from the pre-trained brain or from nothing."
+            : "More practice usually means steadier movement. In our tests, the dog first walked after about 12 million."
+        }
         technical="Total environment steps, summed over all parallel robots"
         min={5}
         max={100}
         step={5}
-        default={30}
+        default={fresh.steps}
         unit=" million steps"
         value={steps}
         onChange={(v) => change({ steps: v })}
       />
-      <More title="More ways to train" open={!!on || JSON.stringify(more) !== JSON.stringify(PLAIN)}>
+      <More title="More ways to train" open={!!on || JSON.stringify(more) !== JSON.stringify(fresh.more)}>
         <Select
           label="Start from"
           value={more.start_from}
-          options={[{ value: "", label: "Nothing, a new brain" }, ...earlier.map((r) => ({ value: r.id, label: runName(r.id), note: kindOf(r) }))]}
+          options={[
+            { value: "", label: "Nothing, a new brain" },
+            ...(task === "flag" && machine.pretrained ? [{ value: "walker", label: "The pre-trained brain", note: `can already ${words.verb}` }] : []),
+            ...earlier.map((r) => ({ value: r.id, label: runName(r.id), note: kindOf(r) })),
+          ]}
           onChange={(start_from) => change({ more: { ...PLAIN, injury: more.injury, start_from } })}
         />
         {more.start_from ? (
-          <p className="small soft">It keeps the brain and senses it already has, and practises more with the settings here.</p>
+          <p className="small soft">
+            {task === "flag"
+              ? "It keeps what that brain can do, and learns to find its way on top of it."
+              : "It keeps the brain and senses it already has, and practises more with the settings here."}
+          </p>
         ) : (
           <>
             <Select
@@ -238,12 +275,14 @@ function NewRun({ machine, setup, on }: { machine: Machine; setup: Setup | null;
             onChange={(injury) => set({ injury })}
           />
         )}
-        <Switch
-          label="Practise in the world on show"
-          help="Uses the obstacles from the World screen. This makes practice slower."
-          checked={inWorld}
-          onChange={(v) => change({ inWorld: v })}
-        />
+        {task === "steer" && (
+          <Switch
+            label="Practise in the world on show"
+            help="Uses the obstacles from the World screen. This makes practice slower."
+            checked={inWorld}
+            onChange={(v) => change({ inWorld: v })}
+          />
+        )}
       </More>
       <footer className="foot">
         {ready && !cannot && computer.value?.problems.map((p) => (
@@ -263,11 +302,11 @@ function NewRun({ machine, setup, on }: { machine: Machine; setup: Setup | null;
         ) : (
           <>
             <div className="split-row">
-              <Button className="primary grow" disabled={starting || !setup} onClick={() => void start()}>
+              <Button className="primary grow" disabled={starting || !setup || (task === "flag" && !way?.flag)} onClick={() => void start()}>
                 {starting ? "Starting" : "Start training"}
               </Button>
               {changed && (
-                <Button kind="plain" onClick={() => change(FRESH)}>
+                <Button kind="plain" onClick={() => change(fresh)}>
                   Reset
                 </Button>
               )}
@@ -280,6 +319,45 @@ function NewRun({ machine, setup, on }: { machine: Machine; setup: Setup | null;
         )}
       </footer>
     </div>
+  );
+}
+
+/** The flag it should reach, and what earns and costs points. */
+function Course({ machine, way }: { machine: Machine; way: Way | null }) {
+  const use = () =>
+    ask<{ presets: Record<string, object> }>("worlds")
+      .then((w) => ask("world", w.presets.flag!))
+      .catch(complain);
+  if (!way) return null;
+  if (!way.flag)
+    return (
+      <Notice>
+        <p>There is no flag yet. Place one among your own obstacles, or take the course that is ready.</p>
+        <div className="actions">
+          <a className="button primary" href="#world">
+            Place a flag
+          </a>
+          <Button onClick={() => void use()}>Use the ready course</Button>
+        </div>
+      </Notice>
+    );
+  return (
+    <>
+      <p className="soft">
+        The flag is {Math.hypot(...way.flag).toFixed(1)} m away, and the shortest way there is {way.length.toFixed(1)} m.{" "}
+        <a href="#world">Change the course</a>
+      </p>
+      {!way.reachable && (
+        <Notice kind="warn">{machine.name} can&apos;t get there without climbing over something too high for it. It will probably never succeed.</Notice>
+      )}
+      <ul className="scoring">
+        <li className="plus">Getting closer, the shortest way round</li>
+        <li className="plus">Reaching the flag, and more the sooner it does</li>
+        <li className="minus">Falling, or crashing into the ground</li>
+        <li className="minus">Not being there after {way.seconds.toFixed(0)} seconds</li>
+        <li className="minus">Every second it takes</li>
+      </ul>
+    </>
   );
 }
 
@@ -379,13 +457,15 @@ function RunPanel({ id, machines, setup }: { id: string; machines: Machine[]; se
     }, complain);
   };
   const onward = () => {
-    drafts.set(run.robot, { ...FRESH, more: { ...PLAIN, start_from: id } });
-    location.hash = "train";
+    drafts.set(run.robot, { ...FRESH, task: run.task, more: { ...PLAIN, start_from: id } });
+    location.hash = run.task === "flag" ? "train/flag" : "train";
   };
   const watched = watching.startsWith(`${id}/`) ? Number(watching.split("/")[1]) : undefined;
   const scores = run.progress.filter((p) => p.score !== null);
   const top = Math.max(20, ...scores.map((p) => p.score!)) * 1.05;
+  const bottom = Math.max(-top, Math.min(0, ...scores.map((p) => p.score! * 1.05)));
   const changes = setup?.goals.filter((g) => run.goals[g.name] !== g.default) ?? [];
+  const toFlag = run.task === "flag";
   const live = isActive(run.state);
   const left = timeLeft(run.steps_done, run.steps_total, run.steps_per_second);
 
@@ -413,7 +493,7 @@ function RunPanel({ id, machines, setup }: { id: string; machines: Machine[]; se
           )}
         </Menu>
       </header>
-      <h2>{run.state === "running" || run.example ? `Learning to ${words.verb}` : TITLES[run.state]}</h2>
+      <h2>{run.state === "running" || run.example ? `Learning to ${toFlag ? "reach the flag" : words.verb}` : TITLES[run.state]}</h2>
       {run.example && (
         <p className="soft">
           This run was trained on an RTX 4050 laptop before it came with the app. Every number here was measured in that run.
@@ -459,6 +539,7 @@ function RunPanel({ id, machines, setup }: { id: string; machines: Machine[]; se
           {!follow && live && <Button onClick={() => setFollow(true)}>Watch the newest brain</Button>}
         </div>
       )}
+      {toFlag ? <FlagCharts run={run} watched={watched} pick={pick} /> : (
       <Section title={`Can it ${words.verb}?`}>
         <p className="soft">
           Every saved brain takes the same{" "}
@@ -472,10 +553,10 @@ function RunPanel({ id, machines, setup }: { id: string; machines: Machine[]; se
           dots
           points={run.tests.map((t) => ({
             x: t.steps,
-            y: Math.min(Math.max(t.speed, 0), 0.8),
+            y: Math.min(Math.max(t.speed ?? 0, 0), 0.8),
             good: t.passed,
             small: !run.checkpoints.includes(t.steps),
-            value: `${t.speed.toFixed(2)} m/s, ${t.passed ? "passed" : "not yet"}`,
+            value: `${(t.speed ?? 0).toFixed(2)} m/s, ${t.passed ? "passed" : "not yet"}`,
             note: `after ${millions(t.steps)} steps`,
           }))}
           xMax={run.steps_total}
@@ -493,6 +574,7 @@ function RunPanel({ id, machines, setup }: { id: string; machines: Machine[]; se
           </p>
         )}
       </Section>
+      )}
       <Section title="Practice score">
         <p className="soft">
           Average points in the last 100 tries. A robot can score well without doing its job, for example by standing still. Engineers
@@ -502,12 +584,12 @@ function RunPanel({ id, machines, setup }: { id: string; machines: Machine[]; se
           label={`Practice score, now ${scores.at(-1)?.score?.toFixed(0) ?? "not known yet"}`}
           points={scores.map((p) => ({
             x: p.steps,
-            y: Math.max(p.score!, 0),
+            y: Math.max(p.score!, bottom), // a few wild tries at the start would flatten the rest
             value: `${p.score!.toFixed(1)} points`,
             note: `after ${millions(p.steps)} steps, ${duration(p.minutes)}`,
           }))}
           xMax={run.steps_total}
-          yMin={0}
+          yMin={bottom}
           yMax={top}
           height={140}
           unit="Points"
@@ -527,7 +609,7 @@ function RunPanel({ id, machines, setup }: { id: string; machines: Machine[]; se
                 <span className="main">
                   <b>{millions(steps)} steps</b>
                   <small>
-                    {test ? `${test.speed.toFixed(2)} m/s, fell in ${test.falls} of ${test.trials}` : "Being tested"}
+                    {test ? inTest(test) : "Being tested"}
                     {m !== null && `. After ${duration(m)}`}
                   </small>
                 </span>
@@ -548,6 +630,89 @@ function RunPanel({ id, machines, setup }: { id: string; machines: Machine[]; se
   );
 }
 
+const inTest = (t: Test) => {
+  const fell = `fell in ${t.falls} of ${t.trials}`;
+  if (t.speed !== undefined) return `${t.speed.toFixed(2)} m/s, ${fell}`;
+  return `Reached it ${t.successes} of ${t.trials} times${t.seconds ? ` in ${t.seconds.toFixed(1)} s` : `, ${fell}`}`;
+};
+
+/** How often it gets to the flag, and how fast. */
+function FlagCharts({ run, watched, pick }: { run: Run; watched: number | undefined; pick: (steps: number) => void }) {
+  const practice = run.progress.filter((p) => p.reached !== null);
+  const timed = run.tests.filter((t) => t.seconds);
+  const [first, last] = [timed[0], timed.at(-1)];
+  const allowed = Math.max(5, ...timed.map((t) => t.seconds!)) * 1.15;
+  return (
+    <>
+      <Section title="Does it reach the flag?">
+        <p className="soft">
+          Every saved brain gets the same <Term means="reach-flag@1: 10 fixed starts facing any way, and at least 9 must arrive in time">10 tries</Term>.
+          Filled dots passed. Click one to watch that brain.
+        </p>
+        <Chart
+          label={`Tries that reached the flag, for ${run.tests.length} saved brains`}
+          dots
+          points={run.tests.map((t) => ({
+            x: t.steps,
+            y: (100 * t.successes) / t.trials,
+            good: t.passed,
+            small: !run.checkpoints.includes(t.steps),
+            value: `${t.successes} of ${t.trials} tries${t.seconds ? `, in ${t.seconds.toFixed(1)} s` : ""}`,
+            note: `after ${millions(t.steps)} steps`,
+          }))}
+          xMax={run.steps_total}
+          yMin={0}
+          yMax={100}
+          height={150}
+          unit="Reached it, in %"
+          selected={watched}
+          onPick={pick}
+        />
+      </Section>
+      {timed.length > 1 && (
+        <Section title="Does it get faster?">
+          <p className="soft">
+            {last!.seconds! < first!.seconds! - 0.05
+              ? `It took ${first!.seconds!.toFixed(1)} seconds at first, and ${last!.seconds!.toFixed(1)} now.`
+              : `It takes ${last!.seconds!.toFixed(1)} seconds.`}{" "}
+            This is the average of the tries that got there.
+          </p>
+          <Chart
+            label="Seconds to the flag, for each saved brain"
+            points={timed.map((t) => ({ x: t.steps, y: t.seconds!, value: `${t.seconds!.toFixed(1)} s`, note: `after ${millions(t.steps)} steps` }))}
+            xMax={run.steps_total}
+            yMin={0}
+            yMax={allowed}
+            height={130}
+            unit="Seconds to the flag"
+          />
+        </Section>
+      )}
+      {practice.length > 1 && (
+        <Section title="In practice">
+          <p className="soft">
+            The same, for the thousands that practise at once. They also try things out and get shoved, so they fail a little more often.
+          </p>
+          <Chart
+            label={`Share of practice tries that reached the flag, now ${Math.round(100 * practice.at(-1)!.reached!)}%`}
+            points={practice.map((p) => ({
+              x: p.steps,
+              y: 100 * p.reached!,
+              value: `${Math.round(100 * p.reached!)}% reached it`,
+              note: `after ${millions(p.steps)} steps${p.seconds ? `, in ${p.seconds.toFixed(1)} s` : ""}`,
+            }))}
+            xMax={run.steps_total}
+            yMin={0}
+            yMax={100}
+            height={130}
+            unit="Reached it, in %"
+          />
+        </Section>
+      )}
+    </>
+  );
+}
+
 const TITLES: Record<Run["state"], string> = {
   starting: "Getting ready",
   running: "Learning",
@@ -562,13 +727,14 @@ const TITLES: Record<Run["state"], string> = {
 /** "Hybrid on Trot, with memory" and so on, for telling runs apart. */
 function kindOf(r: RunSummary): string {
   const found = [];
+  if (r.task === "flag") found.push("to the flag");
   if (r.instinct) found.push(`hybrid on ${r.instinct}`);
-  if (r.start_from) found.push("trained further");
+  if (r.start_from) found.push(r.start_from === "walker" ? "from the pre-trained brain" : "trained further");
   if (r.injury) found.push(r.injury === "any" ? "limp limbs" : `limp ${r.injury}`);
   if (r.sensors.length) found.push(`with ${r.sensors.join(" and ")}`);
   if (r.rhythm) found.push("with a rhythm");
   if (r.memory) found.push("with memory");
-  if (r.obstacles) found.push("among obstacles");
+  if (r.obstacles && r.task !== "flag") found.push("among obstacles");
   const text = found.join(", ");
   return text && text[0]!.toUpperCase() + text.slice(1);
 }

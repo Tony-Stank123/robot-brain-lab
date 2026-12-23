@@ -81,3 +81,27 @@ def test_details_for_the_eye_change_no_physics(robot, physics):
     assert len(parts) > drawn
     assert all(0 < p["alpha"] <= 1 for p in parts)
     assert physics_hash(load_robot(robot).build_model()) == physics
+
+
+def test_the_flag_stands_on_whatever_is_there():
+    from robotlab.brains import StandBrain
+    from robotlab.worlds import Object, World
+
+    box = Object("box", 3.0, 0.0, (1.0, 1.0, 0.1))
+    for world, wanted in (
+        (World(), None),
+        (World(flag=(3.0, 0.0)), [3.0, 0.0, 0.0]),
+        (World((box,), flag=(3.0, 0.0)), [3.0, 0.0, 0.1]),
+    ):
+        flag = scene_description(Simulation("unitree_go1", StandBrain(12), world))["flag"]
+        assert flag == (wanted and pytest.approx(wanted, abs=0.01))
+
+
+def test_the_view_knows_how_big_a_machine_is(sim):
+    """So that the camera stands far enough from a tall one."""
+    robot = scene_description(sim)["robot"]
+    assert 0.35 < robot["tall"] < 0.5 and 0.3 < robot["reach"] < 0.55
+    from robotlab.brains import RestBrain
+
+    rover = scene_description(Simulation("rover", RestBrain(4)))["robot"]
+    assert 0.05 < rover["tall"] < 0.4 and 0.15 < rover["reach"] < 0.4

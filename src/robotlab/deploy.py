@@ -5,10 +5,12 @@ hardware, and the pack says so.
 """
 
 import importlib.util
+import math
 import shutil
 import sys
 import tempfile
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +19,7 @@ import numpy as np
 
 from .designs import design_code, read_design
 from .evaluate import start_for, suite_for
+from .flag import REACHED
 from .learned import STEP, STRONGEST, read_brain
 from .library import open_brain
 from .physics import physics_hash
@@ -24,7 +27,9 @@ from .robots import load_robot
 from .robots.base import PREFIX, Robot
 from .runs import EXAMPLES, as_csv, load_config, read_rows, write_json
 from .simulation import Simulation
+from .worlds import EMPTY, World
 
+FLAG = (3.0, 0.5)  # where it stands when a brain that goes to a flag is tried out
 OUTSIDE = Path(__file__).parent / "examples" / "robot"  # files that work without this app
 MEANINGS = {
     "body_velocity": "speed of the body in m/s: forward, left, up. Real machines can only estimate it",
@@ -35,6 +40,8 @@ MEANINGS = {
     "last_action": "the previous action, before offset and scale",
     "command": "asked speed: forward m/s, left m/s, turning left rad/s",
     "height_error": "asked height minus height, in metres",
+    "flag": "where the flag is: ahead, left (a direction of length 1), and its distance in tens of metres, 1 at most",
+    "feelers": "the 16 distances around it, divided by 4",
     "memory": "the senses in `memory`, for that many past decisions, newest first. Zeros at the start",
     "rhythm": "sine and cosine of a clock",
     "instinct": "what the instinct wants to do",
@@ -95,6 +102,8 @@ def _describe(robot: Robot, senses: dict[str, int], extras: dict[str, Any]) -> d
         "meanings": {n: MEANINGS.get(n, "your own sensor") for n in senses},
         "rhythm": extras.get("rhythm", 0),
         "memory": extras.get("memory") or {"moments": 0, "senses": {}},
+        "angles": [i for i, j in enumerate(robot.joints) if j in robot.angles],
+        "flag": None,
         "correction": extras.get("scale", 0.5),
         "strongest_action": STRONGEST,
         "network": True,
@@ -181,17 +190,26 @@ def _write_training(run: Path, folder: Path) -> bool:
     return True
 
 
+def _place(brain) -> World:
+    return World(flag=FLAG) if getattr(brain, "seeks_flag", False) else EMPTY
+
+
 def record_experience(
     brain, robot: str, folder: Path, episodes: int = 8, seconds: float = 8
 ) -> int:
     """Let the finished brain drive with changing orders, and keep all it felt and did."""
-    sim, rng = Simulation(robot, brain), np.random.default_rng(0)
+    sim, rng = Simulation(robot, brain, _place(brain)), np.random.default_rng(0)
     limits, rows = np.array(sim.robot.steer_limits), {}
     for episode in range(episodes):
         sim.reset(start_for(suite_for(robot), episode, len(sim.robot.joints)))
         for i in range(round(seconds / STEP)):
             if i % 100 == 0:
                 sim.command = tuple(rng.uniform(-limits, limits))
+            if sim.seeks and (i % 100 == 0 or np.linalg.norm(sim.to_flag()) < REACHED):
+                around, far = rng.uniform(-math.pi, math.pi), rng.uniform(1, 8)
+                x, y = sim.data.xpos[sim.trunk, :2]
+                there = (float(x + far * math.cos(around)), float(y + far * math.sin(around)))
+                sim.world = replace(sim.world, flag=there)
             felt = {k: v[0].numpy() for k, v in sim.observe().items()}
             sim.step()
             row = felt | {
@@ -213,8 +231,8 @@ def record_experience(
 class SimulatedRobot:
     """Pretends to be hardware, so the exported controller can be tried before a real machine is."""
 
-    def __init__(self, robot: str, trial: int = 0):
-        self.sim = Simulation(robot, open_brain(None, robot))
+    def __init__(self, robot: str, trial: int = 0, world: World = EMPTY):
+        self.sim = Simulation(robot, open_brain(None, robot), world)
         self.sim.reset(start_for(suite_for(robot), trial, len(self.sim.robot.joints)))
         self.speeds: list[float] = []
         self.stopped, self.time = False, 0.0
@@ -234,7 +252,7 @@ class SimulatedRobot:
             "feet_down": np.array(sim.ground_contact().feet, dtype=float),
             "body_position": d.xpos[sim.trunk].copy(),
             "age": 0.0,
-        }
+        } | ({"flag": sim.to_flag()} if sim.world.flag else {})
 
     def send(self, commands: np.ndarray, strength: float) -> None:
         sim = self.sim
@@ -279,13 +297,24 @@ def drive(folder: Path, robot: str, trials: int = 3, forward: float = 0.5) -> di
     """Drive the simulated machine with the exported controller, exactly as a real one would be."""
     controller = load_script(folder)
     ends, speeds, fell = [], [], 0
+    goal = controller.Brain(folder).about["flag"]
+    world = World(flag=tuple(goal["place"])) if goal else EMPTY
     for trial in range(trials):
-        machine = SimulatedRobot(robot, trial)
+        machine = SimulatedRobot(robot, trial, world)
         ends.append(
-            controller.run(machine, controller.Brain(folder), (forward, 0, 0), 10.0, clock=machine)
+            controller.run(
+                machine,
+                controller.Brain(folder),
+                (forward, 0, 0),
+                20.0 if goal else 10.0,
+                clock=machine,
+            )
         )
         speeds.append(float(np.mean(machine.speeds[-400:])))
         fell += machine.sim.status().fallen
+    if goal:
+        arrived = all(e == "It reached the flag." for e in ends)
+        return {"trials": trials, "ended": ends, "worked": arrived and not fell}
     good = all(e == "Finished." for e in ends) and not fell
     return {
         "trials": trials,
@@ -302,7 +331,8 @@ def run_of(path: Path) -> Path | None:
         if (run / "metrics.jsonl").exists():
             return run
     for run in EXAMPLES.iterdir():
-        if path == load_robot(load_config(run).robot).pretrained_path:
+        config = load_config(run)
+        if not config.start_from and path == load_robot(config.robot).pretrained_path:
             return run
     return None
 
@@ -324,6 +354,8 @@ def write_brain(path: Path, robot: str, folder: Path) -> dict[str, Any]:
         _write_network(contents, folder)
         _write_code(extras.get("instinct") or {}, extras.get("sensors") or {}, about, folder)
         about["trained"] = contents["info"]
+        if contents["info"].get("task") == "flag":
+            about["flag"] = {"reached": REACHED, "place": list(FLAG)}
     shutil.copyfile(OUTSIDE / "brain.py", folder / "brain.py")
     write_json(folder / "deploy.json", about)
     return about
@@ -355,7 +387,11 @@ def deploy(path: str | Path, robot: str, out: str | Path) -> dict[str, Any]:
 def _readme(a: dict[str, Any]) -> str:
     c = a["checked_in_simulation"]
     result = (
-        f"It worked: {c['trials']} of {c['trials']} runs finished, at {np.mean(c['speeds']):.2f} m/s when asked for {c['asked_speed']}."
+        f"It worked: it reached a flag {math.hypot(*a['flag']['place']):.1f} metres away in {c['trials']} of {c['trials']} runs."
+        if a["flag"] and c["worked"]
+        else f"**It did NOT pass.** Endings: {'; '.join(c['ended'])}. Don't put this on a real machine."
+        if a["flag"]
+        else f"It worked: {c['trials']} of {c['trials']} runs finished, at {np.mean(c['speeds']):.2f} m/s when asked for {c['asked_speed']}."
         if c["worked"]
         else f"**It did NOT pass.** Speeds {c['speeds']} m/s when asked for {c['asked_speed']}; endings: {'; '.join(c['ended'])}. Don't put this on a real machine."
     )
@@ -365,6 +401,12 @@ def _readme(a: dict[str, Any]) -> str:
         hard.append(
             "**This brain feels its exact speed, which real machines can't measure directly.** Unless you have a good "
             'estimate, train again with "Only senses a real robot has" switched on, and export that.'
+        )
+    if a["flag"]:
+        hard.append(
+            "**It goes to a flag by itself.** Your `read()` must give `flag`, how many metres ahead and to the left the flag "
+            "is, and `distances`, from a range finder. `--forward` does nothing. It practised one course, so expect it to do "
+            "worse anywhere else."
         )
     if a["instinct"] or a["sensors"]:
         hard.append(
@@ -416,7 +458,7 @@ Exported controller driving the simulated machine: {result}
 2. Put the machine on a stand, legs or wheels in the air. Run `python run_on_robot.py --dry-run`. It sends nothing. Tilt the
    machine by hand, and check that the printed commands make sense.
 3. Still on the stand, run it for real with `--seconds 5`.
-4. On the ground: {hold}a tether, soft floor, nobody near, a stop button in someone's hand, and `--forward 0.2`.
+4. On the ground: {hold}a tether, soft floor, nobody near, a stop button in someone's hand, and {"the flag close by" if a["flag"] else "`--forward 0.2`"}.
 
 The program stops if the machine leans more than {a["safety"]["most_tilt"]} degrees, measurements are old or broken, or the computer can't
 keep up. That is a help, not a guarantee. You need a stop button that works without any software.

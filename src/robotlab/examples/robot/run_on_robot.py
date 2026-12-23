@@ -25,6 +25,9 @@ class MyRobot:
         joint_speeds     radians a second
         body_velocity    m/s forward, left, up. Only if deploy.json lists it, and you can estimate it
         height           metres above the ground. Only for machines that fly
+        flag             2 numbers, how many metres ahead and to the left the flag is. Only for a brain that goes to one
+        distances        16 numbers, metres to the nearest thing all around, 4 at most. The first is ahead, then
+                         anticlockwise. Only if one of your sensors uses it
         age              seconds since these were measured
         """
         raise NotImplementedError("Fill in read() for your machine.")
@@ -78,6 +81,9 @@ def run(robot, brain: Brain, command, seconds: float, clock=time, height: float 
                 return "The stop button was pressed."
             measured = robot.read()
             check(measured, safe["most_tilt"], safe["oldest_measurement"])
+            goal = brain.about["flag"]
+            if goal and math.hypot(*measured["flag"]) < goal["reached"]:
+                return "It reached the flag."
             ease = min(1.0, (i + 1) * step / safe["speed_up_seconds"])
             robot.send(brain.decide(measured, command * ease, height), 1.0)
             due += step

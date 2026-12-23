@@ -15,6 +15,7 @@ from xml.sax.saxutils import escape
 import mujoco
 
 from .deploy import OUTSIDE, load_script, run_of, write_brain
+from .evaluate import FLAG_SUITE
 from .learned import read_brain
 from .physics import differences
 from .robots import load_robot
@@ -43,9 +44,10 @@ SLIDERS = {
 
 def needs_the_app(config: TrainConfig) -> str:
     """Why a run can't be repeated with the training library alone. Empty if it can."""
-    if config.robot != "unitree_go1":
+    if config.robot != "unitree_go1" and config.task != "flag":
         return "this machine is practised with a task that is part of the app"
     for used, what in (
+        (config.task == "flag", "it looks for a flag"),
         (config.instinct, "it learned on top of an instinct"),
         (config.sensors, "it has sensors of your own"),
         (config.memory, "it has a memory"),
@@ -412,8 +414,9 @@ def make_project(
         folder.mkdir()
         about, config = _write_code(path, robot, folder)
         write_model(machine, folder / "robot")
-        speed, up = load_script(folder, "watch").walk((0.5, 0.0, 0.0), 10.0, folder)
-        checked = {"asked": 0.5, "speed": round(speed, 2), "stayed_up": up}
+        seconds = 20.0 if about["flag"] else 10.0
+        speed, up, reached = load_script(folder, "watch").walk((0.5, 0.0, 0.0), seconds, folder)
+        checked = {"asked": 0.5, "speed": round(speed, 2), "stayed_up": up, "reached": reached}
 
         results = folder / "results"
         results.mkdir()
@@ -461,33 +464,42 @@ def make_project(
 
 
 def learning_chart(tests: list[dict[str, Any]]) -> str:
-    """Walking speed after each stretch of practice, as a picture that GitHub shows."""
+    """Walking speed after each stretch of practice, as a picture that GitHub shows.
+
+    For a brain that goes to a flag it is the share of tries in which it got there.
+    """
+    flag = tests[-1].get("suite") == FLAG_SUITE
+    if flag:
+        tests = [t | {"speed": t["successes"] / t["trials"]} for t in tests]
     width, height, left, bottom, top, right = 720, 340, 56, 48, 56, 24
     most = max(t["steps"] for t in tests)
-    ceiling = max(0.8, *(t["speed"] for t in tests))
+    ceiling = 1.0 if flag else max(0.8, *(t["speed"] for t in tests))
 
     def at(steps: float, speed: float) -> tuple[float, float]:
         x = left + (width - left - right) * steps / most
         return x, height - bottom - (height - bottom - top) * min(max(speed, 0), ceiling) / ceiling
 
     ink, soft, line, band = "#1c2b27", "#5b6b66", "#c98500", "#e7f1ec"
-    low, high = at(0, 0.35)[1], at(0, 0.65)[1]
+    low, high = at(0, 0.9 if flag else 0.35)[1], at(0, 1.0 if flag else 0.65)[1]
+    title = "How often it reaches the flag" if flag else "Speed when asked for 0.5 m/s"
+    about = "Tries that reached the flag" if flag else "Forward speed of the robot"
+    good = "enough to pass" if flag else "right speed"
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" font-family="Segoe UI, Arial, sans-serif" role="img">',
-        "<title>Forward speed of the robot after each stretch of practice</title>",
+        f"<title>{about} after each stretch of practice</title>",
         f'<rect width="{width}" height="{height}" rx="8" fill="#ffffff"/>',
-        f'<text x="{left}" y="28" font-size="17" font-weight="600" fill="{ink}">Speed when asked for 0.5 m/s</text>',
+        f'<text x="{left}" y="28" font-size="17" font-weight="600" fill="{ink}">{title}</text>',
         f'<rect x="{left}" y="{high:.1f}" width="{width - left - right}" height="{low - high:.1f}" fill="{band}"/>',
-        f'<text x="{width - right - 8}" y="{high + 16:.1f}" font-size="12" text-anchor="end" fill="{soft}">right speed</text>',
+        f'<text x="{width - right - 8}" y="{high + 16:.1f}" font-size="12" text-anchor="end" fill="{soft}">{good}</text>',
     ]
-    for i in range(5):
+    for i in range(6 if flag else 5):
         value = 0.2 * i
         y = at(0, value)[1]
         parts.append(
             f'<line x1="{left}" x2="{width - right}" y1="{y:.1f}" y2="{y:.1f}" stroke="#dde5e2"/>'
         )
         parts.append(
-            f'<text x="{left - 8}" y="{y + 4:.1f}" font-size="12" text-anchor="end" fill="{soft}">{value:.1f}</text>'
+            f'<text x="{left - 8}" y="{y + 4:.1f}" font-size="12" text-anchor="end" fill="{soft}">{f"{value:.0%}" if flag else f"{value:.1f}"}</text>'
         )
     for i in range(5):
         x = at(most * i / 4, 0)[0]
@@ -502,19 +514,25 @@ def learning_chart(tests: list[dict[str, Any]]) -> str:
         f'<polyline fill="none" stroke="{line}" stroke-width="2" points="{" ".join(f"{x:.1f},{y:.1f}" for x, y, _ in dots)}"/>'
     )
     for x, y, t in dots:
-        words = f"{t['steps'] / 1e6:.1f} million steps: {t['speed']:.2f} m/s, {'passed' if t['passed'] else 'not passed'}"
+        did = f"{t['successes']} of {t['trials']}" if flag else f"{t['speed']:.2f} m/s"
+        words = f"{t['steps'] / 1e6:.1f} million steps: {did}, {'passed' if t['passed'] else 'not passed'}"
         parts.append(
             f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4.5" fill="{line if t["passed"] else "#ffffff"}" stroke="{line}" stroke-width="2"><title>{words}</title></circle>'
         )
-    parts.append(
-        f'<text x="{left}" y="46" font-size="12" fill="{soft}">m/s. Filled dots passed the test: no falls, and the right speed in 9 of 10 tries</text>'
+    key = (
+        "Filled dots passed the test: there in time, without falling, in 9 of 10 tries"
+        if flag
+        else "m/s. Filled dots passed the test: no falls, and the right speed in 9 of 10 tries"
     )
+    parts.append(f'<text x="{left}" y="46" font-size="12" fill="{soft}">{key}</text>')
     return "\n".join([*parts, "</svg>\n"])
 
 
 def _readme(title, machine, about, config, tests, torture, checked, picture, given) -> str:
-    trained = config is not None
+    trained, flag = config is not None, about["flag"]
     verb = {"legs": "walk", "wheels": "drive", "rotors": "fly"}[machine.kind]
+    if flag:
+        verb += " to a flag"
     text = [f"# {escape(title)}", ""]
     if picture:
         text += [f"![The {machine.name} in the simulator](picture.jpg)", ""]
@@ -530,8 +548,11 @@ def _readme(title, machine, about, config, tests, torture, checked, picture, giv
     if tests:
         t = tests[-1]
         passed = "passed" if t["passed"] else "**not passed**"
+        there = f", in {t['seconds']:.1f} seconds on average" if t.get("seconds") else ""
         text.append(
-            f"| Go at 0.5 m/s for 10 seconds, {t['trials']} times | {passed}: {t['successes']} of {t['trials']}, average {t['speed']:.2f} m/s, {t['falls']} falls |"
+            f"| Reach the flag on its course, {t['trials']} times | {passed}: {t['successes']} of {t['trials']}{there}, {t['falls']} falls |"
+            if flag
+            else f"| Go at 0.5 m/s for 10 seconds, {t['trials']} times | {passed}: {t['successes']} of {t['trials']}, average {t['speed']:.2f} m/s, {t['falls']} falls |"
         )
         first = next((x for x in tests if x["passed"]), None)
         if first:
@@ -543,12 +564,18 @@ def _readme(title, machine, about, config, tests, torture, checked, picture, giv
             f"| Shoves, slippery floors, broken limbs and obstacles | {torture['score']} of 100 points |"
         )
     ending = "stayed up" if checked["stayed_up"] else "**fell**"
-    text.append(
-        f"| `python watch.py --no-window` | {checked['speed']:.2f} m/s when asked for 0.50, {ending} |"
-    )
+    went = f"{checked['speed']:.2f} m/s when asked for 0.50"
+    if flag:
+        got = checked["reached"]
+        went = (
+            f"reached a flag on an empty floor in {got:.1f} s"
+            if got
+            else "**didn't reach the flag**"
+        )
+    text.append(f"| `python watch.py --no-window` | {went}, {ending} |")
     text.append("")
     if len(tests) > 1:
-        text += ["![Speed after each stretch of practice](results/learning.svg)", ""]
+        text += ["![Test results after each stretch of practice](results/learning.svg)", ""]
     text += [
         "All of this is simulation. Nothing was tried on a real robot.",
         "",

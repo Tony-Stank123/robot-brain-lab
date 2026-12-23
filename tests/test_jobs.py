@@ -6,9 +6,12 @@ import shutil
 import pytest
 
 from robotlab.doctor import find_problems
+from robotlab.evaluate import evaluate_flag
 from robotlab.grade import grade_new
 from robotlab.jobs import TrainingJobs
+from robotlab.learned import LearnedBrain
 from robotlab.runs import TrainConfig, TrainingLock, new_run, set_status
+from robotlab.worlds import Object, World
 
 WALKER = "src/robotlab/robots/go1/brains/walker.pt"
 
@@ -40,7 +43,9 @@ def run(tmp_path):
 def test_detail_uses_steps_minutes_and_plain_names(jobs, run):
     d = jobs.detail(run.name)
     assert d["steps_total"] == 9600 and d["steps_done"] == 7200
-    assert d["progress"][1] == {"steps": 4800, "minutes": 2.0, "score": 10.0, "upright": 10.0}
+    assert d["progress"][1] == {
+        "steps": 4800, "minutes": 2.0, "score": 10.0, "upright": 10.0, "reached": None, "seconds": None
+    }  # fmt: skip
     assert d["checkpoints"] == [2400]
 
 
@@ -85,7 +90,7 @@ def test_brain_file_must_exist(jobs, run):
 def test_a_damaged_run_does_not_hide_the_others(jobs, run, tmp_path):
     (tmp_path / "junk").mkdir()
     (tmp_path / "junk" / "config.json").write_text("{")
-    assert [r["id"] for r in jobs.list()] == [run.name, "example-walk"]
+    assert [r["id"] for r in jobs.list()] == [run.name, "example-flag", "example-walk"]
 
 
 def test_starting_is_refused_while_another_run_is_going(jobs, tmp_path):
@@ -122,6 +127,18 @@ def test_the_example_run_is_there_for_everyone(jobs):
     assert jobs.everything("example-walk")["metrics"]["Train/mean_reward"]
 
 
+def test_a_brain_that_learned_to_reach_a_flag_comes_with_the_app(jobs):
+    """So that everyone can place a flag and see it work, whatever their graphics card is."""
+    d = jobs.detail("example-flag")
+    assert d["example"] and d["task"] == "flag" and d["newest"] == 15_040_512
+    results = {t["steps"]: t["successes"] for t in d["tests"]}
+    assert [results[s] for s in d["checkpoints"]] == [0, 7, 10]
+    brain = LearnedBrain.load(jobs.brain_file("example-flag", d["newest"]))
+    away = World((Object("box", 1.5, 0.2), Object("pillar", 2.2, -1.0)), flag=(3.5, -2.0))
+    report = evaluate_flag(brain, "unitree_go1", away, trials=3)  # a course it never practised
+    assert report.successes == 3
+
+
 def test_a_run_can_be_deleted_but_the_example_can_not(jobs, run, tmp_path):
     jobs.delete(run.name)
     assert not run.exists() and tmp_path.exists()
@@ -136,3 +153,17 @@ def test_a_run_that_is_training_can_not_be_deleted(jobs, run, tmp_path):
     with TrainingLock(tmp_path, run.name), pytest.raises(RuntimeError):
         jobs.delete(run.name)
     assert run.exists()
+
+
+def test_a_flag_run_tells_how_often_and_how_fast_it_gets_there(tmp_path):
+    config = TrainConfig(task="flag", world={"flag": [3, 0]}, robots=4096, steps=4096 * 24 * 2)
+    run = new_run(config, tmp_path)
+    rows = [
+        {"round": i, "Perf/collection_time": 1, "Perf/learning_time": 1, "Perf/total_fps": 5}
+        | ({"Flag/reached": 0.25, "Flag/seconds": 6.0} if i else {})
+        for i in range(2)
+    ]
+    (run / "metrics.jsonl").write_text("\n".join(map(json.dumps, rows)))
+    found = TrainingJobs(tmp_path).detail(run.name)
+    assert found["task"] == "flag" and found["flag"] == [3.0, 0.0]
+    assert [(p["reached"], p["seconds"]) for p in found["progress"]] == [(None, None), (0.25, 6.0)]

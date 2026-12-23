@@ -8,6 +8,7 @@ from torch import Tensor, nn
 
 from .brains import Observation
 from .programs import CodeBrain, Sensor
+from .runs import FLAG_SENSES
 
 # What the network senses, in the order training feeds it in, with the size of each.
 SENSES = {
@@ -32,11 +33,13 @@ SENSE_WORDS = {
     "memory": "What it felt just before",
     "rhythm": "A steady beat",
     "instinct": "What its instinct wants to do",
+    "flag": "Where the flag is",
+    "feelers": "How much room there is all around",
 }
 
 FORMAT = "robotlab/brain"
 FORMAT_VERSION = 1
-_EPSILON = 1e-2  # RSL-RL adds this to the spread when it rescales the senses
+EPSILON = 1e-2  # RSL-RL adds this to the spread when it rescales the senses
 
 
 STEP = 0.02  # seconds between decisions
@@ -147,7 +150,7 @@ def brain_from_actor(
         "extras": extras or {},
         "activation": "elu",
         "mean": actor["obs_normalizer._mean"].detach().cpu().clone(),
-        "spread": actor["obs_normalizer._std"].detach().cpu().clone() + _EPSILON,
+        "spread": actor["obs_normalizer._std"].detach().cpu().clone() + EPSILON,
         "layers": layers,
         "info": info,
     }
@@ -172,8 +175,37 @@ def brain_about(path: Path) -> dict[str, Any]:
     """Which machine a brain file is for, and whether it carries code. Runs nothing."""
     contents = read_brain(path)
     extras = contents.get("extras") or {}
-    code = bool(extras.get("sensors") or extras.get("instinct"))
-    return {"robot": contents["info"].get("robot", "unitree_go1"), "code": code}
+    sensors = extras.get("sensors") or {}
+    strange = any(text != FLAG_SENSES.get(name) for name, text in sensors.items())
+    code = bool(strange or extras.get("instinct"))
+    info = contents["info"]
+    return {
+        "robot": info.get("robot", "unitree_go1"),
+        "code": code,
+        "task": info.get("task", "steer"),
+    }
+
+
+def graft(contents: dict[str, Any], senses: dict[str, int]) -> dict[str, Any]:
+    """Give a brain other senses. It ignores the new ones completely until training teaches it to listen."""
+    old = dict(
+        zip(
+            contents["senses"],
+            torch.arange(contents["mean"].shape[1]).split(list(contents["senses"].values())),
+            strict=True,
+        )
+    )
+    first, *others = contents["layers"]
+    total = sum(senses.values())
+    mean, spread = torch.zeros(1, total), torch.ones(1, total)
+    weight = torch.zeros(first["weight"].shape[0], total)
+    for name, new in zip(senses, torch.arange(total).split(list(senses.values())), strict=True):
+        if name in old and len(old[name]) == len(new):
+            mean[:, new] = contents["mean"][:, old[name]]
+            spread[:, new] = contents["spread"][:, old[name]]
+            weight[:, new] = first["weight"][:, old[name]]
+    layers = [{"weight": weight, "bias": first["bias"].clone()}, *others]
+    return contents | {"senses": dict(senses), "mean": mean, "spread": spread, "layers": layers}
 
 
 class LearnedBrain:
@@ -182,6 +214,7 @@ class LearnedBrain:
     def __init__(self, contents: dict[str, Any]):
         self._contents = contents
         self.info: dict[str, Any] = contents["info"]
+        self.seeks_flag = self.info.get("task") == "flag"
         self._mean, self._spread = contents["mean"], contents["spread"]
         modules: list[nn.Module] = []
         for layer in contents["layers"]:
@@ -198,7 +231,8 @@ class LearnedBrain:
     @property
     def has_code(self) -> bool:
         """True if the file carries Python that runs when the brain is used."""
-        return bool(self.sensors or self.extras.instinct)
+        ours = all(s.text == FLAG_SENSES.get(s.name) for s in self.sensors)
+        return bool(not ours or self.extras.instinct)
 
     def reset(self, env_ids: Tensor | None = None) -> None:
         self.extras.reset(env_ids)

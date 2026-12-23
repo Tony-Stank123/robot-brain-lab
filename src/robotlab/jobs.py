@@ -17,6 +17,7 @@ from .pack import MISSING, can_train
 from .robots import load_robot
 from .runs import (
     EXAMPLES,
+    FLAG_SENSES,
     STEPS_PER_ROUND,
     ConfigError,
     TrainConfig,
@@ -130,7 +131,7 @@ class TrainingJobs:
     def _folders(self) -> dict[str, Path]:
         """Your own runs, newest first, and then the examples."""
         own = sorted((p.parent for p in self.folder.glob("*/config.json")), reverse=True)
-        return {p.name: p for p in (*own, *EXAMPLES.iterdir())}
+        return {p.name: p for p in (*own, *sorted(EXAMPLES.iterdir()))}
 
     def _state(self, run: Path) -> tuple[str, str]:
         status = json.loads((run / "status.json").read_text(encoding="utf8"))
@@ -169,6 +170,8 @@ class TrainingJobs:
                     "minutes": round(minutes, 3),
                     "score": None if row.get("warming_up") else row.get("Train/mean_reward"),
                     "upright": None if upright is None else upright / 50,
+                    "reached": row.get("Flag/reached"),  # share of tries from the start
+                    "seconds": row.get("Flag/seconds"),
                 }
             )
         tests = read_rows(run / "tests.jsonl")
@@ -177,17 +180,19 @@ class TrainingJobs:
         )
         steps_done = progress[-1]["steps"] if progress else 0
         example = run.parent == EXAMPLES
-        if example:  # its last brain is the pre-trained one, so there is no second copy of it
+        if example and tests[-1]["steps"] not in checkpoints:  # the pre-trained one, kept only once
             checkpoints.append(tests[-1]["steps"])
         return {
             "id": name,
             "example": example,
             "name": config.name,
             "robot": config.robot,
+            "task": config.task,
+            "flag": config.world.get("flag"),
             "seed": config.seed,
             "goals": config.goals,
             "instinct": config.instinct.get("name", ""),
-            "sensors": list(config.sensors),
+            "sensors": [n for n, t in config.sensors.items() if t != FLAG_SENSES.get(n)],
             "rhythm": config.rhythm,
             "memory": config.memory,
             "real_senses": config.real_senses,
@@ -249,8 +254,8 @@ class TrainingJobs:
     def brain_file(self, name: str, steps: int) -> Path:
         run = self._folder(name)
         path = run / "checkpoints" / f"step_{int(steps):010d}.pt"
+        if path.exists():
+            return path
         if run.parent == EXAMPLES and steps == read_rows(run / "tests.jsonl")[-1]["steps"]:
             return load_robot(self.robot_of(name)).pretrained_path
-        if not path.exists():
-            raise KeyError(steps)
-        return path
+        raise KeyError(steps)

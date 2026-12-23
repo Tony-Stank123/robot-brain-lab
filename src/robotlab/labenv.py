@@ -12,7 +12,7 @@ from .learned import Extras
 from .programs import BEAMS, Surroundings
 from .robots.base import Robot
 from .simulation import BEAM_RANGE
-from .tasks import SENSE_OF_TERM
+from .tasks import SENSE_OF_TERM, to_flag
 
 
 def read_surroundings(env, robot: Robot) -> Surroundings:
@@ -37,6 +37,7 @@ def read_surroundings(env, robot: Robot) -> Surroundings:
         joint_speeds=data.joint_vel,
         feet_down=feet,
         distances=beams,
+        flag=to_flag(env),
     )
 
 

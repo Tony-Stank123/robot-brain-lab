@@ -409,6 +409,25 @@
 .working .soft {
   font-weight: 400;
 }
+.scoring {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+}
+.scoring li {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  color: var(--soft);
+}
+.scoring li::before {
+  content: "+";
+  color: var(--good);
+  font-weight: 600;
+}
+.scoring .minus::before {
+  content: "\2212";
+  color: var(--bad);
+}
 .swatch {
   display: inline-block;
   width: 10px;
@@ -743,6 +762,23 @@
   fill: var(--accent-fill);
   stroke: var(--accent);
 }
+.thing.flag > circle {
+  fill: color-mix(in srgb, var(--s2) 16%, transparent);
+  stroke: var(--s2);
+}
+.thing.flag > path {
+  fill: var(--s2);
+  stroke: var(--s2);
+  stroke-width: 0.045;
+  stroke-linejoin: round;
+}
+.thing.flag.picked > circle {
+  fill: color-mix(in srgb, var(--s2) 40%, transparent);
+  stroke: var(--text);
+}
+.things .flag svg {
+  fill: var(--s2);
+}
 .things {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
@@ -873,7 +909,7 @@
 /* Train */
 .foot {
   position: sticky;
-  bottom: 0;
+  bottom: -24px; /* the panel's own padding, or text would show through below */
   z-index: 1;
   display: grid;
   gap: 8px;
@@ -1126,4 +1162,68 @@
   .chart-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Bringing in a machine */
+.drop {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 22px 16px 20px;
+  border-radius: 10px;
+  background: var(--field);
+  outline: 1.5px dashed var(--edge);
+  outline-offset: -1.5px;
+  text-align: center;
+}
+.drop > .icon,
+.drop-anywhere .icon {
+  color: var(--soft);
+}
+.found {
+  display: grid;
+  gap: 7px;
+}
+.found li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 8px;
+}
+.found .icon {
+  margin-top: 0.5px;
+  color: var(--faint);
+}
+.found .good .icon {
+  color: var(--good);
+}
+.found .warn .icon {
+  color: var(--warn);
+}
+.links {
+  display: grid;
+  gap: 10px;
+}
+.links a,
+.links span {
+  display: block;
+}
+.drop-anywhere {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  pointer-events: none;
+}
+.drop-anywhere p {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 26px 34px;
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--float);
+  outline: 1.5px dashed var(--accent);
+  outline-offset: -8px;
 }

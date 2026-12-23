@@ -1,8 +1,9 @@
 /** The World screen: put objects on a map seen from above. */
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { ask } from "./api";
+import { ask, type Way } from "./api";
 import { Button, Menu, MenuItem, Notice, NumberField, say, Section, Switch } from "./ui";
-import type { Hands, Viewer } from "./viewer";
+import { useStatus, watch } from "./store";
+import { FLAG, type Hands, type Viewer } from "./viewer";
 
 interface Thing {
   kind: string;
@@ -17,6 +18,7 @@ interface World {
   objects: Thing[];
   grip: number;
   name: string;
+  flag: [number, number] | null;
 }
 interface Kind {
   label: string;
@@ -32,6 +34,7 @@ interface Worlds {
   now: World;
 }
 
+const RUNNER = "example-flag/15040512"; // learned it already, and comes with the app
 const LEFT = -1.5; // metres shown: x from LEFT to LEFT + WIDTH, y from -TALL/2 to TALL/2
 const WIDTH = 8;
 const TALL = 5;
@@ -56,9 +59,14 @@ export function WorldScreen({ viewer }: { viewer: RefObject<Viewer | null> }) {
   const [picked, setPicked] = useState<number | null>(null);
   const [name, setName] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
+  const robot = useStatus((s) => s.robot);
+  const seeks = useStatus((s) => s.flag?.seeks ?? false);
+  const [way, setWay] = useState<Way | null>(null);
   const timer = useRef(0);
   const move = useRef<Hands["move"]>(() => {});
 
+  const look = useCallback(() => void ask<Way>("way").then(setWay, () => setWay(null)), []);
+  useEffect(look, [look]);
   const load = useCallback(
     () =>
       ask<Worlds>("worlds").then(
@@ -90,7 +98,7 @@ export function WorldScreen({ viewer }: { viewer: RefObject<Viewer | null> }) {
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       ask("world", next).then(
-        () => setProblem(null),
+        () => (setProblem(null), look()),
         (e: Error) => setProblem(e.message),
       );
     }, 350);
@@ -108,7 +116,20 @@ export function WorldScreen({ viewer }: { viewer: RefObject<Viewer | null> }) {
     if ("x" in part || "y" in part) viewer.current?.shift(i, [next.x, next.y]);
     change({ ...world, objects: world.objects.map((o, n) => (n === i ? next : o)) });
   };
+  const plant = (x: number, y: number) => {
+    viewer.current?.shift(FLAG, [x, y]);
+    change({ ...world, flag: [x, y] });
+  };
+  const uproot = () => {
+    change({ ...world, flag: null });
+    setPicked(null);
+  };
+  const addFlag = () => {
+    if (!world.flag) change({ ...world, flag: [Math.min(6, 2 + Math.max(2, ...world.objects.map((o) => o.x))), 0] });
+    setPicked(FLAG);
+  };
   move.current = (i, [x, y]) => {
+    if (i === FLAG) return plant(snap(x), snap(y));
     if (world.objects[i]) edit(i, { x: snap(x), y: snap(y) });
   };
   const add = (kind: string) => {
@@ -122,7 +143,7 @@ export function WorldScreen({ viewer }: { viewer: RefObject<Viewer | null> }) {
     change({ ...world, objects: world.objects.filter((_, n) => n !== i) });
     setPicked(null);
   };
-  const thing = picked === null ? undefined : world.objects[picked];
+  const thing = picked === null || picked === FLAG ? undefined : world.objects[picked];
   const kind = thing && worlds.kinds[thing.kind];
   const start = (w: World) => {
     change(structuredClone(w));
@@ -150,8 +171,12 @@ export function WorldScreen({ viewer }: { viewer: RefObject<Viewer | null> }) {
         </div>
         <p className="soft">Add things, then drag them in the view or on the map. The robot starts at the arrow and faces right.</p>
       </header>
-      <Map world={world} kinds={worlds.kinds} picked={picked} pick={setPicked} edit={edit} remove={remove} />
+      <Map world={world} kinds={worlds.kinds} picked={picked} pick={setPicked} edit={edit} remove={remove} plant={plant} uproot={uproot} />
       <div className="things">
+        <button type="button" className="flag" onClick={addFlag}>
+          <Picture kind="flag" />
+          Flag
+        </button>
         {Object.entries(worlds.kinds).map(([k, v]) => (
           <button key={k} type="button" onClick={() => add(k)}>
             <Picture kind={k} />
@@ -188,6 +213,38 @@ export function WorldScreen({ viewer }: { viewer: RefObject<Viewer | null> }) {
         </Section>
       )}
       <Notice kind="bad">{problem}</Notice>
+      {world.flag && (
+        <Section
+          title="The flag"
+          side={
+            <Button small kind="danger" icon="delete" onClick={uproot}>
+              Remove
+            </Button>
+          }
+        >
+          {picked === FLAG && (
+            <>
+              <NumberField label="Ahead" unit="m" value={world.flag[0]} onChange={(x) => plant(x, world.flag![1])} />
+              <NumberField label="To the left" unit="m" value={world.flag[1]} onChange={(y) => plant(world.flag![0], y)} />
+            </>
+          )}
+          {way?.flag && way.reachable && (
+            <p className="soft">
+              The shortest way there is {way.length.toFixed(1)} m. In training it earns points for getting closer that way, and a bonus
+              for arriving. Each try may take {way.seconds.toFixed(0)} seconds.
+            </p>
+          )}
+          {way?.flag && !way.reachable && (
+            <Notice kind="warn">This machine can&apos;t get there without climbing over something too high for it. Leave a gap, or move the flag.</Notice>
+          )}
+          <div className="actions">
+            <a className="button primary" href="#train/flag">
+              Train it to reach the flag
+            </a>
+            {robot === "unitree_go1" && !seeks && <Button onClick={() => watch(RUNNER)}>Watch one that can</Button>}
+          </div>
+        </Section>
+      )}
       <Section title="Save this world">
         <form
           className="save-row"
@@ -224,6 +281,12 @@ function Picture({ kind }: { kind: string }) {
     pillar: <rect x="12" y="3" width="8" height="19" rx="2" />,
     ice: <path className="thin" d="M3 19h26l-4 3H7z" />,
     gate: <path className="line" d="M6 22V6h20v16" />,
+    flag: (
+      <>
+        <path className="line" d="M10 23V3" />
+        <path d="M11 4h15l-4 4.5 4 4.5H11z" />
+      </>
+    ),
     bump: <path d="M4 22a12 9 0 0 1 24 0z" />,
   };
   return (
@@ -241,9 +304,11 @@ interface MapProps {
   pick: (i: number | null) => void;
   edit: (i: number, part: Partial<Thing>) => void;
   remove: (i: number) => void;
+  plant: (x: number, y: number) => void;
+  uproot: () => void;
 }
 
-function Map({ world, kinds, picked, pick, edit, remove }: MapProps) {
+function Map({ world, kinds, picked, pick, edit, remove, plant, uproot }: MapProps) {
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<{ i: number; dx: number; dy: number } | null>(null);
   const at = (e: React.PointerEvent) => {
@@ -252,6 +317,20 @@ function Map({ world, kinds, picked, pick, edit, remove }: MapProps) {
       x: LEFT + ((e.clientX - box.left) / box.width) * WIDTH,
       y: TALL / 2 - ((e.clientY - box.top) / box.height) * TALL,
     };
+  };
+  const hold = (i: number, x: number, y: number) => (e: React.PointerEvent) => {
+    e.stopPropagation();
+    svg.current!.setPointerCapture(e.pointerId);
+    const p = at(e);
+    drag.current = { i, dx: x - p.x, dy: y - p.y };
+    pick(i);
+  };
+  const byKey = (x: number, y: number, to: (x: number, y: number) => void, gone: () => void) => (e: React.KeyboardEvent) => {
+    if (e.key === "Delete" || e.key === "Backspace") return gone();
+    const move = { ArrowRight: [0.1, 0], ArrowLeft: [-0.1, 0], ArrowUp: [0, 0.1], ArrowDown: [0, -0.1] }[e.key];
+    if (!move) return;
+    e.preventDefault();
+    to(snap(x + move[0]!), snap(y + move[1]!));
   };
   return (
     <svg
@@ -265,7 +344,9 @@ function Map({ world, kinds, picked, pick, edit, remove }: MapProps) {
       onPointerMove={(e) => {
         if (!drag.current) return;
         const p = at(e);
-        edit(drag.current.i, { x: snap(p.x + drag.current.dx), y: snap(p.y + drag.current.dy) });
+        const [x, y] = [snap(p.x + drag.current.dx), snap(p.y + drag.current.dy)];
+        if (drag.current.i === FLAG) plant(x, y);
+        else edit(drag.current.i, { x, y });
       }}
       onPointerUp={() => (drag.current = null)}
     >
@@ -293,25 +374,28 @@ function Map({ world, kinds, picked, pick, edit, remove }: MapProps) {
             role="button"
             aria-label={`${kinds[o.kind]!.label}, ${o.x} metres ahead. Arrow keys move it, Delete removes it`}
             onFocus={() => pick(i)}
-            onKeyDown={(e) => {
-              if (e.key === "Delete" || e.key === "Backspace") return remove(i);
-              const move = { ArrowRight: [0.1, 0], ArrowLeft: [-0.1, 0], ArrowUp: [0, 0.1], ArrowDown: [0, -0.1] }[e.key];
-              if (!move) return;
-              e.preventDefault();
-              edit(i, { x: snap(o.x + move[0]!), y: snap(o.y + move[1]!) });
-            }}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              svg.current!.setPointerCapture(e.pointerId);
-              const p = at(e);
-              drag.current = { i, dx: o.x - p.x, dy: o.y - p.y };
-              pick(i);
-            }}
+            onKeyDown={byKey(o.x, o.y, (x, y) => edit(i, { x, y }), () => remove(i))}
+            onPointerDown={hold(i, o.x, o.y)}
           >
             {round ? <circle r={Math.max(0.09, o.size[0]!)} /> : <rect x={x} y={y} width={w} height={h} rx={0.03} />}
           </g>
         );
       })}
+      {world.flag && (
+        <g
+          className={`thing flag${picked === FLAG ? " picked" : ""}`}
+          transform={`translate(${world.flag[0]} ${-world.flag[1]})`}
+          tabIndex={0}
+          role="button"
+          aria-label={`The flag, ${world.flag[0]} metres ahead. Arrow keys move it, Delete removes it`}
+          onFocus={() => pick(FLAG)}
+          onKeyDown={byKey(...world.flag, plant, uproot)}
+          onPointerDown={hold(FLAG, ...world.flag)}
+        >
+          <circle r="0.4" />
+          <path d="M0 0.06V-0.52L0.4-0.38 0-0.22" />
+        </g>
+      )}
     </svg>
   );
 }

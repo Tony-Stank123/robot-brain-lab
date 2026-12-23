@@ -7,9 +7,10 @@ from pathlib import Path
 
 import numpy as np
 
-from .evaluate import evaluate, suite_for
+from .evaluate import evaluate, evaluate_flag, suite_for
 from .learned import LearnedBrain
 from .runs import read_rows, training_now
+from .worlds import World
 
 
 def grade_new(run: Path) -> int:
@@ -19,6 +20,11 @@ def grade_new(run: Path) -> int:
     waiting = [p for p in sorted((run / "checkpoints").glob("step_*.pt")) if _steps(p) not in done]
     for path in waiting:
         brain = LearnedBrain.load(path)
+        if brain.seeks_flag:
+            row = {"steps": _steps(path)} | flag_row(brain)
+            with results.open("a", encoding="utf8") as f:
+                f.write(json.dumps(row) + "\n")
+            continue
         suite = suite_for(brain.info["robot"])
         report = evaluate(brain, brain.info["robot"], suite)
         row = {
@@ -34,6 +40,19 @@ def grade_new(run: Path) -> int:
         with results.open("a", encoding="utf8") as f:
             f.write(json.dumps(row) + "\n")
     return len(waiting)
+
+
+def flag_row(brain: LearnedBrain) -> dict:
+    report = evaluate_flag(brain, brain.info["robot"], World.from_dict(brain.info["world"]))
+    return {
+        "suite": report.suite,
+        "successes": report.successes,
+        "trials": len(report.trials),
+        "falls": sum(t.fell for t in report.trials),
+        "seconds": report.seconds,
+        "problems": [],
+        "passed": report.passed,
+    }
 
 
 def _steps(path: Path) -> int:

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import mujoco
+import numpy as np
 import torch
 from mjlab.envs.mdp.actions import (
     JointEffortActionCfg,
@@ -15,6 +16,7 @@ from mjlab.envs.mdp.actions import (
     JointVelocityActionCfg,
     SiteEffortActionCfg,
 )
+from mjlab.managers.command_manager import CommandTerm, CommandTermCfg
 from mjlab.managers.event_manager import EventTermCfg, requires_model_fields
 from mjlab.managers.observation_manager import ObservationTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
@@ -23,6 +25,7 @@ from mjlab.managers.termination_manager import TerminationTermCfg
 from mjlab.sensor import ContactMatch, ContactSensorCfg, ObjRef, RayCastSensorCfg
 from mjlab.utils.noise import UniformNoiseCfg
 
+from .flag import REACHED, Course, course_for, steer_to
 from .programs import BEAMS, SURROUNDINGS, Moment, Reward
 from .robots import load_robot
 from .robots.base import PREFIX, Robot
@@ -65,8 +68,13 @@ def task_config(config: TrainConfig):
     ppo.upload_model = False
 
     goals, rewards = config.goals, env.rewards
-    for name in ("track_linear_velocity", "track_angular_velocity"):
-        rewards[name].weight *= goals["obey"]
+    if config.world:
+        _add_world(env, World.from_dict(config.world))
+    if config.task == "flag":
+        _reach_the_flag(env, config, robot)
+    else:
+        for name in ("track_linear_velocity", "track_angular_velocity"):
+            rewards[name].weight *= goals["obey"]
     for name, goal in PENALTIES.items():
         if name in rewards:
             rewards[name].weight *= min(goals[goal], 1)
@@ -78,8 +86,6 @@ def task_config(config: TrainConfig):
         del env.observations["actor"].terms["base_lin_vel"]
     if config.needs_beams:
         env.scene.sensors = (*env.scene.sensors, _range_finder(robot))
-    if config.world:
-        _add_world(env, World.from_dict(config.world))
     for name, text in config.rewards.items():
         own = Reward(name, text)
         env.rewards[f"own_{re.sub(r'[^A-Za-z0-9]+', '_', name)}"] = RewardTermCfg(
@@ -191,7 +197,7 @@ def _general_task(robot: Robot):
     cfg.scene.sensors = ()
 
     model = robot.build_spec().compile()
-    on_site = model.actuator_trntype[0] == mujoco.mjtTrn.mjTRN_SITE
+    kinds = _motor_kinds(robot, model)
     cfg.scene.entities = {
         "robot": EntityCfg(
             init_state=EntityCfg.InitialStateCfg(
@@ -201,13 +207,14 @@ def _general_task(robot: Robot):
             ),
             spec_fn=robot.build_spec,
             articulation=EntityArticulationInfoCfg(
-                actuators=(
+                actuators=tuple(
                     XmlActuatorCfg(
-                        target_names_expr=robot.motors,
+                        target_names_expr=names,
                         transmission_type=TransmissionType.SITE
-                        if on_site
+                        if how is SiteEffortActionCfg
                         else TransmissionType.JOINT,
-                    ),
+                    )
+                    for how, names in kinds
                 )
             ),
         )
@@ -217,27 +224,28 @@ def _general_task(robot: Robot):
         cfg.scene.entities["robot"].init_state.joint_vel = {}
 
     offset = robot.standing_pose if robot.action_offset is None else robot.action_offset
-    numbers: dict[str, Any] = {
-        "entity_name": "robot",
-        "actuator_names": robot.motors,
-        "scale": dict(zip(robot.motors, map(float, robot.action_scale), strict=True)),
-        "offset": dict(zip(robot.motors, map(float, offset), strict=True)),
-    }
-    if on_site:
-        action = SiteEffortActionCfg(**numbers)
-    elif model.actuator_biasprm[0, 1]:  # pulls towards an angle
-        action = JointPositionActionCfg(**numbers, use_default_offset=False)
-    elif model.actuator_biasprm[0, 2]:  # holds a speed
-        action = JointVelocityActionCfg(**numbers, use_default_offset=False)
-    else:
-        action = JointEffortActionCfg(**numbers)
-    cfg.actions = {"motors": action}
+    scales = dict(zip(robot.motors, map(float, robot.action_scale), strict=True))
+    offsets = dict(zip(robot.motors, map(float, offset), strict=True))
+    cfg.actions = {}
+    for i, (how, names) in enumerate(kinds):
+        numbers: dict[str, Any] = {
+            "entity_name": "robot",
+            "actuator_names": names,
+            "scale": {n: scales[n] for n in names},
+            "offset": {n: offsets[n] for n in names},
+        }
+        if how in (JointPositionActionCfg, JointVelocityActionCfg):
+            numbers["use_default_offset"] = False
+        cfg.actions[f"motors{i or ''}"] = how(**numbers)
 
     for group in cfg.observations.values():
         for name in ("height_scan", "foot_height", "foot_air_time", "foot_contact"):
             group.terms.pop(name, None)
         group.terms.pop("foot_contact_forces", None)
-        if robot.kind == "wheels":
+        if robot.spins and robot.angles:
+            only = SceneEntityCfg("robot", joint_names=robot.angles, preserve_order=True)
+            group.terms["joint_pos"].params["asset_cfg"] = only
+        elif robot.spins:
             group.terms.pop("joint_pos")
         if not robot.joints:
             group.terms.pop("joint_pos", None)
@@ -271,13 +279,25 @@ def _general_task(robot: Robot):
         keep += ["pose", "dof_pos_limits"]
         for how, spread in (("standing", 0.1), ("walking", 0.4), ("running", 0.4)):
             cfg.rewards["pose"].params[f"std_{how}"] = {".*": spread}
+        if robot.spins:
+            for name in ("pose", "dof_pos_limits"):
+                cfg.rewards[name].params["asset_cfg"] = SceneEntityCfg(
+                    "robot", joint_names=robot.angles
+                )
     cfg.rewards = {name: cfg.rewards[name] for name in keep}
     cfg.rewards["upright"].params["asset_cfg"] = body
+    if robot.kind == "legs":
+        # Jerky motors cost points for each motor. With many of them that would be more than it can
+        # earn, and it would learn to fall over quickly, because that ends the loss.
+        cfg.rewards["action_rate_l2"].weight *= min(1.0, 12 / len(robot.motors))
+        cfg.rewards["alive"] = RewardTermCfg(func=mdp.is_alive, weight=1.0)
     cfg.terminations = {
         "time_out": TerminationTermCfg(func=mdp.time_out, time_out=True),
         "fell_over": TerminationTermCfg(
             func=mdp.bad_orientation, params={"limit_angle": math.radians(70.0)}
         ),
+        # The numbers of one copy can blow up, say when it is wedged under something
+        "broken": TerminationTermCfg(func=mdp.nan_detection),
     }
     if robot.flies:
         cfg.rewards["hold_height"] = RewardTermCfg(func=hold_height, weight=2.0)
@@ -291,6 +311,27 @@ def _general_task(robot: Robot):
         z["z"] = (low + 0.2 - robot.standing_height, (low + high) / 2 - robot.standing_height)
     cfg.viewer.body_name = robot.trunk
     return cfg
+
+
+def _motor_kinds(robot: Robot, model: mujoco.MjModel) -> list[tuple[type, tuple[str, ...]]]:
+    """The motors in their own order, split wherever the next one works in another way."""
+    order = robot.actuator_order(robot.build_model())
+    out: list[tuple[type, tuple[str, ...]]] = []
+    for i, name in enumerate(robot.motors):
+        a = int(np.flatnonzero(order == i)[0])
+        if model.actuator_trntype[a] == mujoco.mjtTrn.mjTRN_SITE:
+            how = SiteEffortActionCfg
+        elif model.actuator_biasprm[a, 1]:  # pulls towards an angle
+            how = JointPositionActionCfg
+        elif model.actuator_biasprm[a, 2]:  # holds a speed
+            how = JointVelocityActionCfg
+        else:
+            how = JointEffortActionCfg
+        if out and out[-1][0] is how:
+            out[-1] = (how, (*out[-1][1], name))
+        else:
+            out.append((how, (name,)))
+    return out
 
 
 def feet_sensor(robot: Robot) -> ContactSensorCfg:
@@ -331,6 +372,193 @@ def hold_height(env) -> torch.Tensor:
 
 def too_low(env) -> torch.Tensor:
     return env.scene["robot"].data.root_link_pos_w[:, 2] < 0.08
+
+
+# Reaching the flag
+
+
+def to_flag(env) -> torch.Tensor:
+    """How many metres ahead and to the left of each robot the flag is. `Simulation.to_flag()` for play."""
+    if getattr(env.cfg, "robotlab_flag", None) is None:
+        return torch.zeros((env.num_envs, 2), device=env.device)
+    data = env.scene["robot"].data
+    away = (
+        torch.tensor(env.cfg.robotlab_flag, device=env.device)
+        - (data.root_link_pos_w - env.scene.env_origins)[:, :2]
+    )
+    cos, sin = torch.cos(data.heading_w), torch.sin(data.heading_w)
+    return torch.stack(
+        [cos * away[:, 0] + sin * away[:, 1], cos * away[:, 1] - sin * away[:, 0]], dim=1
+    )
+
+
+def _course(env) -> Course:
+    return env.cfg.robotlab_course
+
+
+def _spots(env) -> torch.Tensor:
+    return (env.scene["robot"].data.root_link_pos_w - env.scene.env_origins)[:, :2]
+
+
+def _reach_the_flag(env, config: TrainConfig, robot: Robot) -> None:
+    """Points for getting closer, a bonus for arriving that is bigger the sooner it is, and points lost for failing."""
+    course = course_for(World.from_dict(config.world), robot.id)
+    env.robotlab_course = course  # not a setting, so it stays out of the run's records
+    env.episode_length_s = course.seconds
+    env.commands = {"twist": TowardFlagCfg(limits=robot.steer_limits)}
+    env.curriculum.pop("command_vel", None)
+    env.events["reset_base"] = EventTermCfg(func=start_a_try, mode="reset", params={"robot": robot})
+    env.observations["critic"].terms["time_left"] = ObservationTermCfg(func=time_left)
+
+    ends = env.terminations
+    ends.pop("time_out")
+    ends["arrived"] = TerminationTermCfg(func=at_the_flag)
+    ends["too_slow"] = TerminationTermCfg(func=out_of_time)
+    if robot.flies:
+        for name in ("new_height", "change_height"):
+            env.events.pop(name)
+        env.events["one_height"] = EventTermCfg(
+            func=one_height, mode="reset", params={"metres": robot.standing_height}
+        )
+        env.scene.sensors = (*env.scene.sensors, _bumps(robot))
+        ends["hit_something"] = TerminationTermCfg(func=hit_something)
+
+    rewards, hurry = env.rewards, config.goals["hurry"]
+    for name in ("track_linear_velocity", "track_angular_velocity"):
+        del rewards[name]
+    # Standing around nicely earns points too, so time has to cost more than that
+    pleasant = sum(r.weight for r in rewards.values() if r.weight > 0)
+    rewards["closer"] = RewardTermCfg(func=Closer, weight=4.0)
+    rewards["arrived"] = RewardTermCfg(func=arrived, weight=10.0, params={"hurry": hurry})
+    rewards["dawdling"] = RewardTermCfg(func=every_moment, weight=-(pleasant + hurry))
+    rewards["failed"] = RewardTermCfg(func=failed, weight=-10.0 * config.goals["punish"])
+
+
+class TowardFlag(CommandTerm):
+    """What a person would steer: straight at the flag. The brain may know better."""
+
+    def __init__(self, cfg: "TowardFlagCfg", env):
+        super().__init__(cfg, env)
+        self._command = torch.zeros(env.num_envs, 3, device=env.device)
+
+    @property
+    def command(self) -> torch.Tensor:
+        return self._command
+
+    def _update_metrics(self) -> None:
+        pass
+
+    def _resample_command(self, env_ids: torch.Tensor) -> None:
+        pass
+
+    def _update_command(self, env_ids: torch.Tensor | None = None) -> None:
+        self._command[:] = steer_to(to_flag(self._env), self.cfg.limits)
+
+
+@dataclass(kw_only=True)
+class TowardFlagCfg(CommandTermCfg):
+    limits: tuple[float, float, float]
+    resampling_time_range: tuple[float, float] = (1e6, 1e6)
+
+    def build(self, env) -> TowardFlag:
+        return TowardFlag(self, env)
+
+
+def start_a_try(env, env_ids, robot: Robot) -> None:
+    """Half the tries begin at the start, the others somewhere along the way. That way it meets every part early."""
+    ids = torch.arange(env.num_envs, device=env.device) if env_ids is None else env_ids
+    n, data = len(ids), env.scene["robot"].data
+    if not hasattr(env, "robotlab_places"):
+        places = _course(env).places or ((0.0, 0.0, 0.0),)
+        env.robotlab_places = torch.tensor(places, device=env.device)
+        env.robotlab_whole = torch.ones(env.num_envs, dtype=torch.bool, device=env.device)
+    places = env.robotlab_places[torch.randint(len(env.robotlab_places), (n,), device=env.device)]
+    whole = torch.rand(n, device=env.device) < 0.5
+    env.robotlab_whole[ids] = whole
+    spots = torch.where(whole[:, None], torch.zeros_like(places), places)
+    state = data.default_root_state[ids].clone()
+    state[:, :3] += spots + env.scene.env_origins[ids]
+    state[:, :2] += 0.1 * (torch.rand(n, 2, device=env.device) - 0.5)
+    state[:, 2] += 0.01 + 0.04 * torch.rand(n, device=env.device)
+    half = math.pi * (torch.rand(n, device=env.device) - 0.5)
+    state[:, 3:7] = torch.stack([half.cos(), 0 * half, 0 * half, half.sin()], dim=1)
+    env.scene["robot"].write_root_link_pose_to_sim(state[:, :7], env_ids=ids)
+    env.scene["robot"].write_root_link_velocity_to_sim(0 * state[:, 7:13], env_ids=ids)
+
+
+def one_height(env, env_ids, metres: float) -> None:
+    wanted_height(env)[:] = metres
+
+
+def at_the_flag(env) -> torch.Tensor:
+    return to_flag(env).norm(dim=1) < REACHED
+
+
+def out_of_time(env) -> torch.Tensor:
+    return env.episode_length_buf >= env.max_episode_length
+
+
+def time_left(env) -> torch.Tensor:
+    return (1 - env.episode_length_buf / env.max_episode_length).clamp(min=0)[:, None]
+
+
+def _bumps(robot: Robot) -> ContactSensorCfg:
+    return ContactSensorCfg(
+        name="bumps",
+        primary=ContactMatch(mode="subtree", pattern=robot.trunk, entity="robot"),
+        secondary=None,
+        fields=("found",),
+        reduce="none",
+        num_slots=1,
+    )
+
+
+def hit_something(env) -> torch.Tensor:
+    return (env.scene.sensors["bumps"].data.found.reshape(env.num_envs, -1) > 0).any(dim=1)
+
+
+class Closer:
+    """Metres it came closer to the flag, the shortest way round. Going back costs just as much.
+
+    It also counts how the tries that began at the start ended, which is what the app shows.
+    """
+
+    def __init__(self, cfg: RewardTermCfg, env):
+        self.before = torch.full((env.num_envs,), math.nan, device=env.device)
+        env.robotlab_tally = torch.zeros(3, device=env.device)  # tries, arrivals, seconds taken
+
+    def reset(self, env_ids=None) -> None:
+        self.before[slice(None) if env_ids is None else env_ids] = math.nan
+
+    def __call__(self, env) -> torch.Tensor:
+        now = _course(env).to_go(_spots(env))
+        gain = torch.nan_to_num(self.before - now, nan=0.0)
+        self.before = now
+        ends = env.termination_manager
+        ended = ends.dones & env.robotlab_whole
+        there = ended & ends.get_term("arrived")
+        seconds = (env.episode_length_buf * there).sum() * env.step_dt
+        env.robotlab_tally += torch.stack([ended.sum(), there.sum(), seconds])
+        return gain / env.step_dt
+
+
+# The training library multiplies every reward by the length of a step. Things that happen once undo that.
+
+
+def arrived(env, hurry: float) -> torch.Tensor:
+    there = env.termination_manager.get_term("arrived")
+    return there * (0.5 + hurry * time_left(env)[:, 0]) / env.step_dt
+
+
+def failed(env) -> torch.Tensor:
+    ends = env.termination_manager
+    slow = ends.get_term("too_slow") & ~ends.get_term("arrived")
+    fell = ends.dones & ~ends.get_term("arrived") & ~slow
+    return (fell + 0.5 * slow) / env.step_dt
+
+
+def every_moment(env) -> torch.Tensor:
+    return torch.ones(env.num_envs, device=env.device)
 
 
 # Injuries
@@ -400,6 +628,7 @@ def _add_world(env, world: World) -> None:
     from mjlab.envs import mdp
 
     env.scene.env_spacing = 0.0
+    env.robotlab_flag = world.flag
     env.sim.njmax, env.sim.nconmax = 600, 80
     before: Callable | None = env.scene.spec_fn
 

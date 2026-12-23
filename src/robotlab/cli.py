@@ -296,6 +296,28 @@ def torture(path: str) -> int:
     return 0
 
 
+def _evaluate_flag(brain, robot: str, path: Path) -> int:
+    import dataclasses
+
+    from .evaluate import evaluate_flag
+    from .runs import write_json
+    from .worlds import World
+
+    report = evaluate_flag(brain, robot, World.from_dict(brain.info["world"]))
+    print(f"{report.suite}: reach the flag on its own course within {report.allowed:.0f} s\n")
+    print("trial  result   seconds")
+    for t in report.trials:
+        result = "reached" if t.reached else "fell" if t.fell else "late"
+        print(f"{t.trial + 1:5d}  {result:7s}  {t.seconds:7.2f}")
+    print(f"\nReached it in {report.successes} of {len(report.trials)} trials (9 needed).")
+    print("PASSED" if report.passed else "NOT PASSED")
+    extra = {"successes": report.successes, "passed": report.passed, "brain": brain.info}
+    write_json(
+        path.with_name(f"{path.stem}.{report.suite}.json"), dataclasses.asdict(report) | extra
+    )
+    return 0 if report.passed else 1
+
+
 def evaluate(path: str, suite_name: str | None, video: str | None) -> int:
     """Judge a trained brain. Exit code 0 means it passed."""
     import dataclasses
@@ -316,6 +338,10 @@ def evaluate(path: str, suite_name: str | None, video: str | None) -> int:
         print(e)
         return 1
     robot = brain.info["robot"]
+    if brain.seeks_flag and not suite_name:
+        if video:
+            print("A video of the flag test can't be made here. Record one in the app instead.\n")
+        return _evaluate_flag(brain, robot, Path(path))
     suite = SUITES[suite_name] if suite_name else suite_for(robot)
     physics = physics_hash(load_robot(robot).build_model())
     if brain.info.get("physics") not in (None, physics):

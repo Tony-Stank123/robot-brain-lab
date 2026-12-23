@@ -20,6 +20,10 @@ COMMAND = (0.5, 0.0, 0.0)
 WARM_UP, AFTER, END = 2.0, 6.0, 2.0  # seconds: before the trouble, after it, and how much is judged
 CLOSE = 0.25  # m/s from the asked speed that still counts as keeping going
 TRIALS = 3
+NOT_FOR_FLAGS = (
+    "This test asks a brain to follow your steering, and this one goes to a flag. "
+    "Its own test is on its page in the Train screen."
+)
 SHOVES, GRIPS = (1.0, 1.5, 2.0), (0.3, 0.1, 0.05)
 
 
@@ -99,6 +103,8 @@ def _try(sim: Simulation, challenge: Challenge, trial: int) -> tuple[bool, bool,
 def torture(
     brain: Brain, robot: str, progress: Callable[[int, int], None] | None = None
 ) -> dict[str, Any]:
+    if getattr(brain, "seeks_flag", False):
+        raise ValueError(NOT_FOR_FLAGS)
     todo, results = challenges(robot), []
     sims: dict[int, Simulation] = {}
     for i, challenge in enumerate(todo):

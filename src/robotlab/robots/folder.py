@@ -51,6 +51,24 @@ def _numbers(value: Any, count: int, what: str) -> np.ndarray:
     return out
 
 
+def _spinning(model: mujoco.MjModel, kind: str, joints: tuple[str, ...]) -> tuple[str, ...]:
+    """The joints that turn for ever: wheels, and anything else a motor keeps at a speed."""
+    speed = {
+        int(model.actuator_trnid[a, 0])
+        for a in range(model.nu)
+        if model.actuator_trntype[a] == mujoco.mjtTrn.mjTRN_JOINT
+        and model.actuator_biasprm[a, 2]
+        and not model.actuator_biasprm[a, 1]
+    }
+    return tuple(
+        name
+        for name in joints
+        if not model.joint(name).limited[0]
+        and (kind == "wheels" or model.joint(name).id in speed)
+        and model.joint(name).type[0] == mujoco.mjtJoint.mjJNT_HINGE
+    )
+
+
 def load_folder(folder: Path) -> Robot:
     """Read and check a machine folder. Every problem is reported in plain words."""
     folder = Path(folder)
@@ -122,6 +140,9 @@ def _load(folder: Path, d: dict[str, Any]) -> Robot:
     height = float(d["height"])
     if not (math.isfinite(height) and 0 < height < 20):
         raise MachineError("height must be from 0 to 20 metres.")
+    skids = tuple(d.get("skids", ()))
+    if missing := set(skids) - geoms:
+        raise MachineError(f"skids names shapes that don't exist: {', '.join(missing)}.")
     limits = _numbers(d.get("steering", {}).get("limits", [1, 0, 1]), 3, "Steering limits")
 
     return Robot(
@@ -143,6 +164,9 @@ def _load(folder: Path, d: dict[str, Any]) -> Robot:
         feet=tuple(ground),
         foot_names=tuple(ground),
         foot_geoms=tuple(ground.values()),
+        skids=skids,
+        spins=_spinning(model, kind, joints),
+        imported=str(d.get("imported", "")),
         limbs={name: tuple(group) for name, group in limbs.items()},
         beam_drop=float(d.get("beam_drop", 0.0)),
         steer_limits=tuple(limits),

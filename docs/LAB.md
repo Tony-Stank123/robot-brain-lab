@@ -67,6 +67,7 @@ robotlab plot runs/studies/low --out low.svg
 ```toml
 name = "careful"
 robot = "unitree_go1"        # or "drone", "rover", or your own machine
+task = "steer"               # or "flag": reach the flag in `world`
 seed = 0
 robots = 4096                # copies practising at once. Lower this first if memory runs out
 steps = 30_000_000           # decisions made by all of them together
@@ -87,6 +88,8 @@ obey = 1
 smooth = 1
 high_steps = 1
 pushes = 1
+hurry = 1                    # only with task = "flag": more for being fast
+punish = 1                   # only with task = "flag": what a fall or a late try costs
 
 [expert]                     # any number inside the task or the learning method
 "ppo.algorithm.gamma" = 0.98
@@ -98,6 +101,32 @@ must use the same physics as watching and testing. An unknown name or a wrong ty
 
 A world is a table with obstacles, or the name of one saved in the app: `world = "my world"`.
 
+### Reaching a flag
+
+With `task = "flag"` nobody steers. The brain feels where the flag is and how far away things are in 16 directions. It earns points in every step for
+getting closer by the shortest way round the obstacles, and a bonus when it arrives. Every second costs a little, and a fall or running out of time
+costs a lot. Each copy starts somewhere else on the course, so that it learns the last part of the way first. This is reinforcement learning: nobody
+shows it the right moves, it only finds out how many points they were worth.
+
+`start_from = "walker"` starts with the pre-trained brain, which already walks. We expected that to save a lot of practice. It didn't: in two runs each, both
+kinds of dog reached the flag every time after 7.5 to 10 million steps, and the ones that started from nothing ended up faster. The test is
+`reach-flag@1`: 10 tries from the usual start, each time facing another way. Measured on an RTX 4050 laptop, on the ready-made Flag course:
+
+| Machine | Starts from | Practice | Reached it | Average time |
+|---|---|---|---|---|
+| Dog, seed 0 | pre-trained walker | 15 million steps | 10 of 10 | 3.1 s |
+| Dog, seed 1 | pre-trained walker | 12 million steps | 10 of 10 | 4.6 s |
+| Dog, seed 0 | nothing | 30 million steps | 10 of 10 | 2.0 s |
+| Dog, seed 1 | nothing | 15 million steps | 10 of 10 | 2.4 s |
+| Rover | nothing | 10 million steps | 10 of 10 | 6.5 s |
+| Drone | pre-trained flyer | 8 million steps | 10 of 10 | 1.4 s |
+| A car from a URDF file | nothing | 10 million steps | 9 of 10 | 6.2 s |
+| A four-legged machine from a URDF file | nothing | 15 million steps | 10 of 10 | 2.4 s |
+
+One or two runs of each show that it works, not which way is better. The pre-trained walker steered straight at the flag reaches it in 0 of 10,
+because the walls are in the way. The first dog comes with the app as an example. It also reached the flag in all 90 tries on 18 courses it had
+never seen, 16 of them made at random. Mazes and stairs weren't tried.
+
 ## Commands
 
 | Command | What it does |
@@ -106,7 +135,7 @@ A world is a table with obstacles, or the name of one saved in the app: `world =
 | `robotlab resume RUN` | Continues a run that was paused or cut off |
 | `robotlab rerun RUN` | Trains again with the settings of an earlier run |
 | `robotlab study FILE` | Trains and compares several methods over several seeds |
-| `robotlab eval BRAIN [--video walk.mp4]` | The fixed movement test |
+| `robotlab eval BRAIN [--video walk.mp4]` | The fixed movement test. For a brain that goes to a flag: its flag test |
 | `robotlab torture BRAIN` | The fixed torture test |
 | `robotlab plot PATHS --out FILE [--metric NAME]` | Learning curves |
 | `robotlab deploy BRAIN` | A pack for a real robot |
@@ -174,6 +203,7 @@ Every value has one row per robot. Work on all rows at once with PyTorch, and us
 | `gravity` | [N, 3] | which way is down, as the body feels it. Upright is (0, 0, -1) |
 | `joint_positions`, `joint_speeds` | [N, joints] | radians away from the resting pose, and radians a second |
 | `feet_down` | [N, feet] | 1 when touching the ground |
+| `flag` | [N, 2] | metres to the flag, ahead and to the left. Zeros without one |
 | `distances` | [N, 16] | metres to the nearest thing in 16 directions, 4 at most |
 | `command`, `action` | [N, 3], [N, motors] | rewards only: what was asked, and what the brain just did |
 
@@ -190,6 +220,17 @@ def read(world):
 ```
 
 ### Your own machine
+
+**The easy way is to bring one in.** Choose **Bring in a machine** in the list of machines, and drop a URDF or MuJoCo file with its shapes, a folder or a zip. The app
+finds the body, the legs, wheels or rotors, the motors and a pose to stand in. It tells you what it had to guess, and you can correct it. It writes
+the folder described below, so you can go on from there by hand.
+
+- The file's own motor strength is used when it has one. Otherwise it is estimated from weight and size, which says nothing about the real motor.
+- Joints that a file marks as fixed become one part, and very detailed shapes are made simpler.
+- It can't read xacro (run it through `xacro` first), SDF, USD or CAD files, and it refuses ball joints.
+- We trained a humanoid brought in this way (Unitree G1). It passed the walking test in 10 of 10 after 14.8 million steps from nothing.
+- Arms come in, but lie loose on the floor. Tank tracks, water, wings and soft parts aren't simulated.
+- Nothing in the files is run, and they can't refer to files outside what you dropped.
 
 A machine is a folder in `machines/` with a MuJoCo XML model and a `machine.toml`. Copy the rover's folder and change it. No code
 in the folder is run.

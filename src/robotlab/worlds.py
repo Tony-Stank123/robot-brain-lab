@@ -20,6 +20,7 @@ BOX, SPHERE, CYLINDER = (
 )
 NORMAL_GRIP = 1.0
 MAX_OBJECTS = 40
+FLAG_FROM, FLAG_TO = 1.0, 20.0  # metres the flag can be away from the start
 
 
 class WorldError(ValueError):
@@ -111,18 +112,26 @@ class World:
     objects: tuple[Object, ...] = ()
     grip: float = NORMAL_GRIP  # 1 is a normal floor, 0.1 is like ice
     name: str = "Empty floor"
+    flag: tuple[float, float] | None = None  # x and y of the place to reach
 
     def __post_init__(self):
         if len(self.objects) > MAX_OBJECTS:
             raise WorldError(f"A world can hold {MAX_OBJECTS} objects at most.")
         if not (isinstance(self.grip, (int, float)) and 0.01 <= self.grip <= 3):
             raise WorldError("Grip must be from 0.01 to 3.")
+        if self.flag is not None:
+            object.__setattr__(self, "flag", _checked_flag(self.flag))
 
     @classmethod
     def from_dict(cls, value: dict[str, Any]) -> "World":
         try:
             objects = tuple(Object(**o) for o in value.get("objects", ()))
-            return cls(objects, value.get("grip", NORMAL_GRIP), str(value.get("name", ""))[:60])
+            return cls(
+                objects,
+                value.get("grip", NORMAL_GRIP),
+                str(value.get("name", ""))[:60],
+                value.get("flag"),
+            )
         except (TypeError, AttributeError) as e:
             raise WorldError(f"This isn't a world description: {e}") from None
 
@@ -147,6 +156,18 @@ class World:
             add_object(scene, i, thing)
 
 
+def _checked_flag(flag: Any) -> tuple[float, float]:
+    try:
+        x, y = (float(v) for v in flag)
+    except (TypeError, ValueError):
+        raise WorldError("The flag needs two numbers: x and y, in metres.") from None
+    if not FLAG_FROM <= math.hypot(x, y) <= FLAG_TO:
+        raise WorldError(
+            f"Put the flag {FLAG_FROM:.0f} to {FLAG_TO:.0f} metres away from where the machine starts."
+        )
+    return x, y
+
+
 def add_object(scene: mujoco.MjSpec, i: int, thing: Object) -> None:
     half = math.radians(thing.turn) / 2
     body = scene.worldbody.add_body(
@@ -167,6 +188,17 @@ def add_object(scene: mujoco.MjSpec, i: int, thing: Object) -> None:
 EMPTY = World()
 PRESETS = {
     "empty": EMPTY,
+    "flag": World(
+        (
+            Object("wall", 1.8, 0.35, (1.7, 0.1, 0.5), turn=90),
+            Object("wall", 3.4, -0.55, (1.7, 0.1, 0.5), turn=90),
+            Object("pillar", 2.6, 1.3, (0.12, 0.6)),
+            Object("pillar", 4.3, 0.75, (0.12, 0.6)),
+            Object("box", 2.6, -0.9, (0.3, 0.3, 0.3)),
+        ),
+        name="Flag course",
+        flag=(5.0, 0.0),
+    ),
     "obstacles": World(
         (
             Object("box", 1.6, 0.35, (0.25, 0.25, 0.25), movable=True, mass=0.6),

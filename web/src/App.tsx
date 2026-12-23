@@ -4,6 +4,7 @@ import { ask, brainOptions, isActive, usePolled, type BrainChoice, type Machine,
 import { Dialogs, openDialog } from "./dialogs";
 import type { FrameBuffer } from "./frames";
 import { Icon, Mark } from "./icons";
+import { DropAnywhere, Import } from "./Import";
 import { Coach } from "./Coach";
 import { Learn } from "./Learn";
 import { useLearning } from "./learning";
@@ -31,7 +32,7 @@ const SCREENS = {
   test: ["Test", "shield_checkmark"],
   lab: ["Lab", "beaker"],
 } as const;
-export type Screen = keyof typeof SCREENS;
+export type Screen = keyof typeof SCREENS | "machine"; // the last one is reached from the list of machines
 
 /** The address says which screen is open: #watch, #train, #train/<run> and so on. */
 function usePlace(): { screen: Screen; item: string | null } {
@@ -42,7 +43,7 @@ function usePlace(): { screen: Screen; item: string | null } {
     return () => removeEventListener("hashchange", update);
   }, []);
   const [screen = "", item] = hash.slice(1).split("/");
-  return { screen: screen in SCREENS ? (screen as Screen) : "learn", item: item ? decodeURIComponent(item) : null };
+  return { screen: screen in SCREENS || screen === "machine" ? (screen as Screen) : "learn", item: item ? decodeURIComponent(item) : null };
 }
 
 export function App() {
@@ -62,7 +63,6 @@ export function App() {
   useEffect(() => {
     const live = connect();
     setBuffer(live.buffer);
-    ask<Machine[]>("machines").then(setMachines, (e: Error) => setProblem(e.message));
     let view: Viewer | null = null;
     try {
       view = new Viewer(host.current!, live.buffer, telemetry);
@@ -86,6 +86,10 @@ export function App() {
       .then((s) => viewer.current?.load(s))
       .catch((e: Error) => setProblem(`${e.message} Reload the page to try again.`));
   }, [scene]);
+  // Machines come and go when you bring one in
+  useEffect(() => {
+    ask<Machine[]>("machines").then(setMachines, (e: Error) => setProblem(e.message));
+  }, [robot, scene]);
   useEffect(() => {
     if (robot) ask<Setup>("goals").then(setSetup, (e: Error) => setProblem(e.message));
   }, [robot]);
@@ -109,11 +113,13 @@ export function App() {
         <Side wide={screen === "learn"}>
           {screen === "learn" && <Learn learning={learning} item={item} />}
           {screen === "watch" && machine && <Watch machine={machine} />}
+          {screen === "machine" && <Import machine={machine} machines={machines} />}
           {screen === "world" && <WorldScreen viewer={viewer} />}
           {screen === "test" && machine && <TestScreen key={machine.id} machine={machine} item={item} />}
           {screen === "train" && machine && <Train machine={machine} machines={machines} setup={setup} item={item} />}
         </Side>
       )}
+      <DropAnywhere />
       <Coach learning={learning} screen={screen} />
       <Dialogs viewer={viewer} />
       <Questions />
@@ -170,8 +176,11 @@ function Bar({ machines, machine, training }: BarProps) {
           hideLabel
           tip="The machine"
           value={machine.id}
-          options={machines.map((m) => ({ value: m.id, label: m.name, note: m.problem ? "broken" : kinds[m.kind], disabled: !!m.problem }))}
-          onChange={(id) => ask(`machine/${id}`, {}).catch(complain)}
+          options={[
+            ...machines.map((m) => ({ value: m.id, label: m.name, note: m.problem ? "broken" : kinds[m.kind], disabled: !!m.problem })),
+            { value: "/", label: "Bring in a machine…" },
+          ]}
+          onChange={(id) => (id === "/" ? void (location.hash = "machine") : ask(`machine/${id}`, {}).catch(complain))}
         />
       )}
       {brain && machine && (

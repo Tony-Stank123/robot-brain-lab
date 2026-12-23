@@ -12,6 +12,18 @@ export interface Goal {
   step: number;
   default: number;
   unit: string;
+  task: "" | Task; // the one task it belongs to
+}
+
+/** Go where you steer it, or find its own way to the flag. */
+export type Task = "steer" | "flag";
+
+/** How the machine on show gets to the flag. */
+export interface Way {
+  flag: [number, number] | null;
+  length: number; // metres, the shortest way round
+  seconds: number; // allowed for one try
+  reachable: boolean;
 }
 
 export interface Test {
@@ -19,7 +31,8 @@ export interface Test {
   successes: number;
   trials: number;
   falls: number;
-  speed: number;
+  speed?: number; // m/s, in the walking test
+  seconds?: number | null; // to the flag, on average
   problems: string[];
   passed: boolean;
 }
@@ -29,6 +42,8 @@ export interface RunSummary {
   example: boolean; // comes with the app
   name: string;
   robot: string;
+  task: Task;
+  flag: [number, number] | null;
   seed: number;
   goals: Record<string, number>;
   state: "starting" | "running" | "pausing" | "paused" | "stopped" | "interrupted" | "failed" | "done";
@@ -52,7 +67,14 @@ export interface RunSummary {
 }
 
 export interface Run extends RunSummary {
-  progress: { steps: number; minutes: number; score: number | null; upright: number | null }[];
+  progress: {
+    steps: number;
+    minutes: number;
+    score: number | null;
+    upright: number | null;
+    reached: number | null; // share of whole tries that got to the flag
+    seconds: number | null; // how long those took
+  }[];
   tests: Test[];
   checkpoints: number[];
 }
@@ -73,6 +95,18 @@ export interface Machine {
   steer_limits: [number, number, number];
   pretrained: string | null;
   problem?: string;
+  imported: string | null; // the day you brought it in
+  notes: { level: "good" | "note" | "warn"; text: string }[];
+  settings: ImportSettings | null; // only while the app still has its files
+}
+
+export interface ImportSettings {
+  model: string;
+  models?: string[]; // everything in the files that describes a machine
+  name: string;
+  kind: "" | Machine["kind"];
+  front: number; // degrees
+  strength: number;
 }
 
 export interface BrainChoice {
@@ -81,6 +115,7 @@ export interface BrainChoice {
   run?: string; // for brains trained here
   steps?: number;
   made?: "blocks" | "code" | "file";
+  task?: Task;
 }
 
 /** Brains as a list to choose from, in groups. `now` is added when it isn't in the list, such as an older one of a run. */
@@ -88,7 +123,7 @@ export function brainOptions(brains: BrainChoice[] | null, now?: { id: string; l
   const found = (brains ?? []).map((b): Option => {
     if (b.id === "walker") return { value: b.id, label: "Pre-trained brain", note: "comes with the app" };
     if (b.id === "stand") return { value: b.id, label: "Resting rule", note: "only holds still" };
-    if (b.run) return { value: b.id, label: runName(b.run), note: `${(b.steps! / 1e6).toFixed(1)}M steps`, group: "Trained here" };
+    if (b.run) return { value: b.id, label: runName(b.run), note: `${b.task === "flag" ? "to the flag, " : ""}${(b.steps! / 1e6).toFixed(1)}M steps`, group: "Trained here" };
     return { value: b.id, label: b.label!, group: b.made === "file" ? "Imported" : "Built here" };
   });
   if (now && brains && !found.some((o) => o.value === now.id)) found.push({ value: now.id, label: now.label, group: "On show" });
@@ -167,6 +202,7 @@ export function usePolled<T>(path: string | null, seconds: number, keepGoing: (v
 /** 2026-12-23_004345_walk_s1 becomes "23 Dec, 00:43". */
 export function runName(id: string): string {
   if (id === "example-walk") return "Example: learning to walk";
+  if (id === "example-flag") return "Example: reaching a flag";
   const m = /^(\d{4})-(\d\d)-(\d\d)_(\d\d)(\d\d)/.exec(id);
   if (!m) return id;
   const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));

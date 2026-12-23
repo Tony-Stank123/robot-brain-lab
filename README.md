@@ -5,9 +5,10 @@ Build a brain for a simulated robot, train it, and find out what knocks it down.
 ![A robot dog in front of stairs, with the tools to build a world beside it](docs/pictures/world.png)
 
 - **Lessons:** ten short ones with goals the app checks, from steering a robot to training and exporting your own brain.
-- **Machines:** a robot dog (Unitree Go1), a drone, a rover, or your own from a MuJoCo model.
+- **Machines:** a robot dog (Unitree Go1), a drone, a rover, or almost any other: bring in a URDF or MuJoCo file and the app works out the rest.
+- **Reach the flag:** place a flag behind obstacles and let the machine learn to get there. It loses points for failing, and earns more the faster it is.
 - **Brains:** connected nodes, a neural network, your own Python, or a hybrid in which a network learns on top of your nodes or code.
-- **Worlds:** boxes, balls, ramps, stairs, walls, gates and ice.
+- **Worlds:** boxes, balls, ramps, stairs, walls, gates, ice and a flag.
 - **Your own parts:** sensors, rewards and machines are files you can write.
 - **Nothing hidden:** **Code** shows the Python behind every brain, and **Export** makes a project for GitHub or a pack for a real robot.
 
@@ -44,7 +45,8 @@ The app opens on **Learn**, with a **pre-trained** dog that already walks. Press
 4. **Train:** look at the example run, or press **New training**. A dog takes about 10 minutes on an RTX 4050 laptop. Close games first, because training
    needs about 2.3 GB of graphics memory and 3 GB of RAM. You can pause, close the app and continue later.
 
-**World** is where you place obstacles. **Lab** compares runs, shows every setting and holds the results of studies. After the last lesson, the app
+**World** is where you place obstacles and the flag. **Watch one that can** shows a dog that already learned to reach it. To use another robot, open the list of
+machines at the top and choose **Bring in a machine**. **Lab** compares runs, shows every setting and holds the results of studies. After the last lesson, the app
 suggests where to go next: free courses, tools professionals use, and small robots you can build.
 
 ## For researchers
@@ -86,7 +88,8 @@ If that fails with a "path too long" error, move the project to a shorter folder
 | `src/robotlab/evaluate.py`, `torture.py`, `study.py` | Tests and experiments |
 | `src/robotlab/deploy.py`, `project.py` | The pack for real robots, and the project for GitHub |
 | `src/robotlab/tune.py` | Practice without a graphics card |
-| `src/robotlab/robots/` | The machines |
+| `src/robotlab/robots/`, `importer.py` | The machines, and bringing in new ones |
+| `src/robotlab/flag.py` | The way to the flag, and its points |
 | `src/robotlab/server.py`, `web/` | The local server and the page |
 
 More: [design](docs/DESIGN.md), [plan](PLAN.md), [dated log](LOG.md), [ideas for later](LATER.md), [60-second demo](docs/DEMO.md),

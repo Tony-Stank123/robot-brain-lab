@@ -18,6 +18,14 @@ class Stopped(Exception):
     """A safety rule ended the run."""
 
 
+def toward(flag, limits) -> np.ndarray:
+    """The command that heads straight for a flag, `flag` being how many metres ahead and to the left it is."""
+    bearing = math.atan2(flag[1], flag[0])
+    near = min(1.0, math.hypot(*flag) / 0.4)
+    forward = limits[0] * max(0.0, math.cos(bearing)) * near
+    return np.array([forward, 0.0, np.clip(2 * bearing, -limits[2], limits[2])])
+
+
 class Brain:
     """The exported brain. Give it measurements and it returns one command for each motor."""
 
@@ -60,13 +68,17 @@ class Brain:
     def decide(self, measured: dict, command, target_height: float = 1.0) -> np.ndarray:
         a = self.about
         senses = {k: np.asarray(v, dtype=float) for k, v in measured.items() if k != "age"}
-        senses["joint_positions"] = senses["joint_positions"] - self.rest
+        # Joints that go round and round, such as wheels, have no position worth feeling
+        senses["joint_positions"] = (senses["joint_positions"] - self.rest)[a["angles"]]
         senses["last_action"] = self.last_action
+        if a["flag"]:  # it finds its own way, whatever you ask for
+            command = toward(measured["flag"], a["safety"]["command_limits"])
         senses["command"] = np.asarray(command, dtype=float)
         if "height" in senses:
             senses["height_error"] = np.array([target_height - float(senses["height"])])
+        felt = dict(senses)
         for name, code in self.sensors.items():
-            senses[name] = code.read(senses)
+            senses[name] = code.read(felt)
         if len(self.past):
             now = np.concatenate([senses[n] for n in a["memory"]["senses"]])
             senses["memory"] = self.past.ravel()

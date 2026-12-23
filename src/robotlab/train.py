@@ -19,9 +19,10 @@ os.environ.setdefault("WANDB_MODE", "disabled")  # mjlab would otherwise log to 
 import torch
 from rsl_rl.utils.log_writer import LogWriter
 
-from .learned import LearnedBrain, brain_from_actor
+from .learned import EPSILON, LearnedBrain, brain_from_actor, graft, read_brain
 from .runs import (
     STEPS_PER_ROUND,
+    ConfigError,
     MetricsFile,
     TrainConfig,
     TrainingLock,
@@ -34,6 +35,8 @@ from .runs import (
 )
 
 PHASE_IN_STEPS = (12_000_000, 20_000_000)
+SEEN = 100_000_000  # as if it had seen this many moments, so that it keeps its sense of scale
+CAREFUL = 0.4  # how much a brain that already works tries out, compared with 1 for a new one
 ROUNDS_PER_TRY = 42  # a full 20-second try, at 50 decisions a second
 
 
@@ -108,6 +111,7 @@ def _runner(
                 steps=steps,
                 seed=config.seed,
                 run=run.name,
+                **({"task": "flag", "world": config.world} if config.task == "flag" else {}),
             )
             new = run / "saving.new"
             super().save(str(new), infos)  # everything needed to continue later
@@ -115,6 +119,19 @@ def _runner(
             LearnedBrain(contents).save(new)
             shutil.copyfile(new, run / "brain.pt")
             replace_file(new, run / "checkpoints" / f"step_{steps:010d}.pt")
+
+        def count_tries(self, round_: int) -> None:
+            """How many tries from the start reached the flag in this round, and how fast."""
+            tally = getattr(self.env.unwrapped, "robotlab_tally", None)
+            if tally is None:
+                return
+            tries, there, seconds = tally.tolist()
+            tally.zero_()
+            if tries:
+                self.logger.writer.add_scalar("Flag/tries", tries, round_)
+                self.logger.writer.add_scalar("Flag/reached", there / tries, round_)
+            if there:
+                self.logger.writer.add_scalar("Flag/seconds", seconds / there, round_)
 
         def learn(self, *args, **kwargs) -> None:
             log = self.logger.log
@@ -132,6 +149,7 @@ def _runner(
 
             def log_then_check(**numbers) -> None:
                 log(**numbers)
+                self.count_tries(numbers["it"])
                 self.logger.writer.end_round()
                 grow_penalties(numbers["it"] + 1)
                 if numbers["it"] + 1 < config.rounds and should_pause():
@@ -140,6 +158,24 @@ def _runner(
 
             self.logger.log = log_then_check
             super().learn(*args, **kwargs)
+
+        def begin_as(self, contents: dict) -> None:
+            """Start from a brain that can already do something. What it earns must still be learned."""
+            policy = self.alg.get_policy()
+            state, brain = policy.state_dict(), graft(contents, self.env.senses)
+            for i, layer in enumerate(brain["layers"]):
+                for part in ("weight", "bias"):
+                    if state[f"mlp.{2 * i}.{part}"].shape != layer[part].shape:
+                        raise ConfigError("The earlier brain has a network of another size.")
+                    state[f"mlp.{2 * i}.{part}"] = layer[part]
+            state["obs_normalizer._mean"] = brain["mean"]
+            state["obs_normalizer._std"] = brain["spread"] - EPSILON
+            state["obs_normalizer._var"] = state["obs_normalizer._std"] ** 2
+            state["obs_normalizer.count"] = torch.tensor(SEEN)
+            state["distribution.std_param"] = torch.full_like(
+                state["distribution.std_param"], CAREFUL
+            )
+            policy.load_state_dict(state)
 
     return Runner(env, ppo, str(run), device)
 
@@ -247,6 +283,8 @@ def _train(config: TrainConfig, run: Path, screen, device: str, should_pause) ->
             what = {"actor": True, "critic": True}
             runner.load(str(run / "start.pt"), load_cfg=what, map_location=device)
             runner.current_learning_iteration = 0
+        elif (run / "start_brain.pt").exists():
+            runner.begin_as(read_brain(run / "start_brain.pt"))
         elif extras.instinct:  # start as the pure instinct: the first corrections are all zero
             with torch.no_grad():
                 last = [m for m in runner.alg.get_policy().modules() if hasattr(m, "weight")][-1]

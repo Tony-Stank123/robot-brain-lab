@@ -186,3 +186,94 @@ def test_starting_again_does_not_look_like_a_slow_computer(session):
         speeds.append(session.status["speed"])
         time.sleep(0.02)
     assert min(speeds) > 0.3
+
+
+def flag_player(brain, world):
+    from robotlab.play import Player, brain_choice
+    from robotlab.simulation import Simulation
+
+    return Player(Simulation("unitree_go1", brain, world), brain_choice("x", "x", "x.pt"))
+
+
+def test_reaching_the_flag_is_timed_and_starts_again():
+    from robotlab.brains import StandBrain
+    from robotlab.worlds import World
+
+    brain = StandBrain(12)
+    brain.seeks_flag = True
+    player = flag_player(brain, World(flag=(1.5, 0.0)))
+    for _ in range(50):
+        player.step()
+    assert player.describe()["flag"]["distance"] == pytest.approx(1.5, abs=0.1)
+    player.sim.data.qpos[0] = 1.3
+    player.step()
+    news = player.describe()
+    assert news["state"] == "arrived" and "reached the flag in 1.0 s" in news["message"]
+    assert news["flag"] | {"distance": 0} == {
+        "distance": 0, "seeks": True, "tries": 1, "reached": 1,
+        "last": pytest.approx(1.02), "best": pytest.approx(1.02), "allowed": 10.0,
+    }  # fmt: skip
+    frozen = player.sim.data.time
+    player.step()
+    assert player.sim.data.time == frozen  # it waits, so that you can see it
+    for _ in range(200):
+        player.step()
+    assert player.describe()["flag"]["distance"] == pytest.approx(1.5, abs=0.1)
+    assert player.describe()["flag"]["tries"] == 1
+
+
+def test_running_out_of_time_and_falling_count_as_failed_tries():
+    from robotlab.brains import StandBrain
+    from robotlab.worlds import World
+
+    brain = StandBrain(12)
+    brain.seeks_flag = True
+    player = flag_player(brain, World(flag=(1.5, 0.0)))
+    player.sim.data.time = 9.99
+    player.step()
+    assert "ran out of time" in player.describe()["message"]
+    assert (player.tries, player.reached) == (1, 0)
+    for _ in range(100):
+        player.step()
+    player.sim.data.qpos[3:7] = 0, 1, 0, 0  # on its back
+    for _ in range(250):
+        player.step()
+    assert (player.tries, player.reached) == (2, 0)
+
+
+def test_your_own_steering_has_no_time_limit():
+    from robotlab.brains import StandBrain
+    from robotlab.worlds import World
+
+    player = flag_player(StandBrain(12), World(flag=(1.5, 0.0)))
+    player.sim.data.time = 100
+    player.step()
+    assert player.tries == 0
+    assert player.describe()["flag"]["allowed"] is None
+
+
+def test_nobody_steers_a_brain_that_is_on_its_way_to_a_flag():
+    from robotlab.brains import StandBrain
+    from robotlab.worlds import World
+
+    brain = StandBrain(12)
+    brain.seeks_flag = True
+    for flag, asked in (((3.0, 0.0), (0, 0, 0)), (None, (0.5, 0, 0))):
+        sim = flag_player(brain, World(flag=flag)).sim
+        sim.command = (0.5, 0.0, 0.0)
+        assert sim.asked == asked
+
+
+def test_a_flag_brain_without_a_flag_goes_where_it_is_steered():
+    from robotlab.brains import StandBrain
+    from robotlab.worlds import World
+
+    brain = StandBrain(12)
+    brain.seeks_flag = True
+    sim = flag_player(brain, World()).sim
+    assert sim.wanted() == (0, 0, 0) and sim.to_flag().tolist() == [0, 0]
+    sim.command = (sim.robot.steer_limits[0], 0.0, 0.0)
+    assert sim.to_flag() == pytest.approx([3, 0])
+    assert sim.wanted()[0] == pytest.approx(sim.robot.steer_limits[0])
+    sim.command = (0.0, 0.0, 0.5)
+    assert sim.to_flag()[1] > 0

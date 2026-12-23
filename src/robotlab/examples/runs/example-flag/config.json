@@ -1,0 +1,103 @@
+{
+  "name": "flag",
+  "robot": "unitree_go1",
+  "task": "flag",
+  "seed": 0,
+  "robots": 4096,
+  "steps": 15000000,
+  "save_every": 25,
+  "goals": {
+    "obey": 1,
+    "smooth": 1,
+    "high_steps": 1,
+    "pushes": 1,
+    "hurry": 1,
+    "punish": 1
+  },
+  "rhythm": 0.0,
+  "memory": 0,
+  "sensors": {
+    "flag": "\"\"\"Where the flag is: which way, and how far. Place one in the World screen.\"\"\"\n\nimport torch\n\nNAMES = [\"ahead\", \"left\", \"distance\"]\n\n\ndef read(world):\n    flag = world.flag  # metres ahead, and metres to the left\n    far = flag.norm(dim=1, keepdim=True)\n    return torch.cat([flag / far.clamp(min=0.01), far.clamp(max=10) / 10], dim=1)\n",
+    "feelers": "\"\"\"All 16 beams of the range finder. The first points ahead, and the others follow anticlockwise.\"\"\"\n\nNAMES = [f\"beam {i}\" for i in range(16)]\n\n\ndef read(world):\n    return world.distances / 4  # 0 is touching, 1 is clear for 4 metres\n"
+  },
+  "instinct": {},
+  "correction": 0.5,
+  "real_senses": false,
+  "world": {
+    "objects": [
+      {
+        "kind": "wall",
+        "x": 1.8,
+        "y": 0.35,
+        "size": [
+          1.7,
+          0.1,
+          0.5
+        ],
+        "turn": 90,
+        "movable": false,
+        "mass": 1.0
+      },
+      {
+        "kind": "wall",
+        "x": 3.4,
+        "y": -0.55,
+        "size": [
+          1.7,
+          0.1,
+          0.5
+        ],
+        "turn": 90,
+        "movable": false,
+        "mass": 1.0
+      },
+      {
+        "kind": "pillar",
+        "x": 2.6,
+        "y": 1.3,
+        "size": [
+          0.12,
+          0.6
+        ],
+        "turn": 0.0,
+        "movable": false,
+        "mass": 1.0
+      },
+      {
+        "kind": "pillar",
+        "x": 4.3,
+        "y": 0.75,
+        "size": [
+          0.12,
+          0.6
+        ],
+        "turn": 0.0,
+        "movable": false,
+        "mass": 1.0
+      },
+      {
+        "kind": "box",
+        "x": 2.6,
+        "y": -0.9,
+        "size": [
+          0.3,
+          0.3,
+          0.3
+        ],
+        "turn": 0.0,
+        "movable": false,
+        "mass": 1.0
+      }
+    ],
+    "grip": 1.0,
+    "name": "Flag course",
+    "flag": [
+      5.0,
+      0.0
+    ]
+  },
+  "injury": "",
+  "rewards": {},
+  "expert": {},
+  "start_from": "walker"
+}

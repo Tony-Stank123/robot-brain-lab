@@ -50,6 +50,7 @@ class Goal:
     default: float
     unit: str
     only: str = ""  # the one kind of machine it makes sense for
+    task: str = ""  # the one task it belongs to
 
 
 GOALS = (
@@ -58,7 +59,7 @@ GOALS = (
         "Follow commands",
         "Points for moving at the speed and direction you ask for.",
         "Multiplies the track_linear_velocity and track_angular_velocity reward weights",
-        0.25, 3, 0.25, 1, "x",
+        0.25, 3, 0.25, 1, "x", task="steer",
     ),
     Goal(
         "smooth",
@@ -81,7 +82,27 @@ GOALS = (
         "Scales the velocity_range of the push_robot event",
         0, 2, 0.25, 1, "x",
     ),
+    Goal(
+        "hurry",
+        "Reward being fast",
+        "The sooner it arrives, the bigger the bonus, and every second on the way costs points.",
+        "Scales the time-dependent part of the 'arrived' reward and the 'dawdling' penalty",
+        0, 3, 0.25, 1, "x", task="flag",
+    ),
+    Goal(
+        "punish",
+        "Punish failures",
+        "Points lost for falling, crashing or running out of time. Too much makes it afraid to try.",
+        "Multiplies the 'failed' penalty at the end of a try",
+        0, 3, 0.25, 1, "x", task="flag",
+    ),
 )  # fmt: skip
+
+
+TASKS = ("steer", "flag")  # go where you steer it, or find its own way to the flag
+WALKER = "walker"  # start from the machine's pre-trained brain
+_OURS = Path(__file__).parent / "examples" / "sensors"
+FLAG_SENSES = {n: (_OURS / f"{n}.py").read_text(encoding="utf8") for n in ("flag", "feelers")}
 
 
 class ConfigError(Exception):
@@ -92,6 +113,7 @@ class ConfigError(Exception):
 class TrainConfig:
     name: str = "walk"
     robot: str = "unitree_go1"
+    task: str = "steer"
     seed: int = 0
     robots: int = 4096
     steps: int = 30_000_000
@@ -108,7 +130,7 @@ class TrainConfig:
     injury: str = ""  # a limb that is limp, or "any"
     rewards: dict[str, str] = field(default_factory=dict)  # points of your own, name: Python text
     expert: dict[str, Any] = field(default_factory=dict)  # any number in the task or the learning
-    start_from: str = ""  # a finished run whose brain is trained further
+    start_from: str = ""  # a run whose brain is trained further, or "walker"
 
     def __post_init__(self):
         object.__setattr__(self, "goals", _checked_goals(self.goals))
@@ -143,7 +165,15 @@ class TrainConfig:
             raise ConfigError("'memory' must be from 0 to 10 moments.")
         if not 0 < self.correction <= 2:
             raise ConfigError("'correction' must be more than 0, and 2 at most.")
-        World.from_dict(self.world)  # raises a WorldError in plain words
+        world = World.from_dict(self.world)  # raises a WorldError in plain words
+        if self.task not in TASKS:
+            raise ConfigError(f"'task' must be one of: {', '.join(TASKS)}.")
+        if self.task == "flag":
+            if world.flag is None:
+                raise ConfigError(
+                    "Place a flag in the world first, so that there is something to reach."
+                )
+            object.__setattr__(self, "sensors", FLAG_SENSES | self.sensors)
 
     @property
     def rounds(self) -> int:
@@ -342,14 +372,31 @@ def new_run(config: TrainConfig, folder: Path) -> Path:
             continue
     (run / "checkpoints").mkdir()
     if config.start_from:
-        saved = Path(folder) / config.start_from / "resume.pt"
-        if not saved.exists():
+        try:
+            _copy_start(config, Path(folder), run)
+        except ConfigError:
             shutil.rmtree(run)
-            raise ConfigError(f"There is nothing to continue from in {config.start_from}.")
-        shutil.copyfile(saved, run / "start.pt")
+            raise
     write_json(run / "config.json", dataclasses.asdict(config))
     set_status(run, "starting")
     return run
+
+
+def _copy_start(config: TrainConfig, folder: Path, run: Path) -> None:
+    if config.start_from == WALKER:
+        saved, name = load_robot(config.robot).pretrained_path, "start_brain.pt"
+    else:
+        earlier = folder / config.start_from
+        saved, name = earlier / "resume.pt", "start.pt"
+        if saved.exists():
+            before = load_config(earlier)
+            if (before.task, before.extras, before.real_senses) != (
+                config.task, config.extras, config.real_senses,
+            ):  # fmt: skip
+                saved, name = earlier / "brain.pt", "start_brain.pt"  # new senses need a new critic
+    if not saved.exists():
+        raise ConfigError(f"There is nothing to continue from in {config.start_from}.")
+    shutil.copyfile(saved, run / name)
 
 
 def load_config(run: Path) -> TrainConfig:

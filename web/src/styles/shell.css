@@ -165,11 +165,18 @@ dialog,
   border-radius: 50%;
   background: var(--faint);
 }
+.flag-score {
+  display: flex;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.state .arrived i,
 .state .walking i,
 .state .standing i {
   background: var(--good);
 }
 .state .moving i,
+.state .late i,
 .state .paused i {
   background: var(--warn);
 }

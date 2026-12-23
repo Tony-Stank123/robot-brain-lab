@@ -23,6 +23,10 @@ interface Part {
   quat: [number, number, number, number]; // w, x, y, z
 }
 
+/** The flag is moved like the objects, which are numbered from 0. */
+export const FLAG = -1;
+const REACH = 0.4; // metres from the flag that count as being there
+
 /** Who gets to know when someone takes hold of an object in the view. */
 export interface Hands {
   pick: (object: number | null) => void;
@@ -33,10 +37,11 @@ export interface Scene {
   version: number;
   lanes: number;
   lane_gap: number;
-  robot: { id: string; name: string; kind: string; licence: string; citation: string; height: number };
+  robot: { id: string; name: string; kind: string; licence: string; citation: string; height: number; reach: number; tall: number };
   bodies: string[];
   feet: string[];
   parts: Part[];
+  flag: [number, number, number] | null; // where its foot stands
 }
 
 export type Side = "corner" | "road" | "front" | "side" | "top";
@@ -48,6 +53,7 @@ export interface Layers {
 
 const DOG: Record<string, Role> = { trunk: "body", hip: "accent", thigh: "body", calf: "dark" };
 type Role = "body" | "dark" | "accent";
+const DOG_REACH = 0.43; // metres from its middle to its feet
 const FLOOR_METRES = 80;
 const LABELS = 13; // distance labels, moved along with the robot
 const LABEL_FONT = "500 64px 'Mona Sans Variable', sans-serif";
@@ -212,6 +218,58 @@ class Lane {
   }
 }
 
+/** A flag on a pole. The ring around its foot shows how close is close enough. */
+class Flag {
+  readonly group = new THREE.Group();
+  private readonly cloth: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
+  private readonly ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  private readonly spot: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
+  readonly handle: THREE.Mesh; // easier to take hold of than a thin pole
+
+  constructor() {
+    const pole = new THREE.Mesh(turned(0.011, 0.46), new THREE.MeshStandardMaterial({ color: 0xd9dde2, roughness: 0.35, metalness: 0.6 }));
+    pole.geometry.rotateX(Math.PI / 2);
+    pole.position.z = 0.46;
+    this.cloth = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.4, 0.24, 16, 4).translate(0.2, 0, 0).rotateX(Math.PI / 2),
+      new THREE.MeshStandardMaterial({ roughness: 0.75, side: THREE.DoubleSide }),
+    );
+    this.cloth.position.z = 0.78;
+    pole.castShadow = this.cloth.castShadow = true;
+    const flat = { transparent: true, depthWrite: false, toneMapped: false };
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(REACH - 0.014, REACH, 64), new THREE.MeshBasicMaterial({ ...flat, opacity: 0.9 }));
+    this.spot = new THREE.Mesh(new THREE.CircleGeometry(REACH, 64), new THREE.MeshBasicMaterial({ ...flat, opacity: 0.1 }));
+    this.ring.position.z = this.spot.position.z = 0.004;
+    this.handle = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.95, 12).rotateX(Math.PI / 2).translate(0, 0, 0.47));
+    this.handle.visible = false; // only for the pointer
+    this.group.add(pole, this.cloth, this.ring, this.spot, this.handle);
+    this.theme();
+  }
+
+  theme() {
+    for (const { material } of [this.cloth, this.ring, this.spot]) material.color.copy(css("--s2"));
+  }
+
+  /** Let it wave, and light up its foot once someone is there or takes hold of it. */
+  draw(now: number, lit: boolean) {
+    const at = this.cloth.geometry.attributes.position!;
+    for (let i = 0; i < at.count; i++) {
+      const x = at.getX(i);
+      at.setY(i, 0.09 * x * Math.sin(9 * x - 5 * now) + 0.05 * x * Math.sin(4 * x - 3.1 * now));
+    }
+    at.needsUpdate = true;
+    this.cloth.geometry.computeVertexNormals();
+    this.spot.material.opacity += ((lit ? 0.45 : 0.1) - this.spot.material.opacity) * 0.15;
+  }
+
+  dispose() {
+    for (const mesh of this.group.children as THREE.Mesh[]) {
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+    }
+  }
+}
+
 /** A soft dark spot, for where a body keeps light away from the floor. */
 function softSpot(): THREE.Texture {
   const canvas = document.createElement("canvas");
@@ -245,6 +303,7 @@ export class Viewer {
   private apart = 0; // metres between the two
   private flies = false;
   private size = 1; // how big the machine is, compared with the dog
+  private girth = 1; // the same, seen from above
   private sun = new THREE.DirectionalLight(0xffffff, 2.6);
   private rim = new THREE.DirectionalLight(0xffffff, 0.9);
   private observer: ResizeObserver;
@@ -255,6 +314,7 @@ export class Viewer {
   private glide: { from: THREE.Vector3; to: THREE.Vector3; aim: THREE.Vector3; goal: THREE.Vector3; start: number } | null = null;
   private things: { mesh: THREE.Mesh; object: number; lane: number }[] = [];
   private places = new Map<number, number>(); // the body of each object
+  private flags: Flag[] = []; // one for each robot
   private held: { object: number; lane: number; off: Place } | null = null;
   private shifted: { object: number; to: Place } | null = null; // already moved here, and soon in the simulation
   private readonly pointer = new THREE.Vector2();
@@ -353,7 +413,7 @@ export class Viewer {
       const thing = this.under();
       const spot = thing && this.floorAt();
       if (!thing || !spot) return;
-      const at = this.bodyOf(thing.lane, thing.object)!.position;
+      const at = this.placeOf(thing.lane, thing.object)!;
       this.held = { object: thing.object, lane: thing.lane, off: [at.x - spot[0], at.y - spot[1]] };
       this.controls.enabled = false;
       canvas.setPointerCapture(e.pointerId);
@@ -377,9 +437,14 @@ export class Viewer {
   private bodyOf = (lane: number, object: number) =>
     this.bodies[(lane * this.bodies.length) / (this.shown?.lanes ?? 1) + (this.places.get(object) ?? NaN)];
 
+  private placeOf = (lane: number, object: number) =>
+    object === FLAG ? this.flags[lane]?.group.position : this.bodyOf(lane, object)?.position;
+
   /** The object under the pointer. */
-  private under() {
+  private under(): { object: number; lane: number } | undefined {
     this.ray.setFromCamera(this.pointer, this.camera);
+    const lane = this.flags.findIndex((f) => this.ray.intersectObject(f.handle, false).length);
+    if (lane >= 0) return { object: FLAG, lane };
     const [first] = this.ray.intersectObjects(this.things.map((t) => t.mesh), false);
     return first ? this.things.find((t) => t.mesh === first.object) : undefined;
   }
@@ -403,7 +468,7 @@ export class Viewer {
     if (!spot || Math.hypot(spot[0] - this.middle.x, spot[1] - this.middle.y) > 12) return; // pointing at the sky
     const to: Place = [spot[0] + off[0], spot[1] + off[1] + 2 * this.aside * lane];
     const last = this.shifted?.object === object ? this.shifted.to : null;
-    const now = this.bodyOf(lane, object)?.position;
+    const now = this.placeOf(lane, object);
     if (!now) return;
     const [x, y] = last ?? [now.x, now.y + 2 * this.aside * lane];
     if (Math.hypot(to[0] - x, to[1] - y) > 0.036) this.hands.move(object, to); // more than its snapping can explain
@@ -428,6 +493,7 @@ export class Viewer {
       lane.asked.mesh.material.color.copy(css("--text"));
       for (const [name, paint] of lane.paints) if (name.startsWith("accent")) paint.color.copy(own);
     });
+    this.flags.forEach((f) => f.theme());
     for (const label of this.labels) label.metres = NaN; // drawn again in the new colour
   }
 
@@ -537,11 +603,21 @@ export class Viewer {
     }
     this.scene.add(...this.bodies);
     const aside = scene.lanes > 1 ? scene.lane_gap / 2 : 0;
+    if (scene.flag)
+      for (let lane = 0; lane < scene.lanes; lane++) {
+        const [x, y, z] = scene.flag;
+        const flag = new Flag();
+        flag.group.position.set(x, y - 2 * aside * lane, z);
+        this.flags.push(flag);
+        this.scene.add(flag.group);
+      }
     const fresh = this.shown?.robot.id !== scene.robot.id || this.aside !== aside;
     this.shown = scene;
     this.aside = aside;
     this.flies = scene.robot.kind === "rotors";
-    this.size = { wheels: 0.66, rotors: 0.62 }[scene.robot.kind] ?? 1;
+    const { reach, tall } = scene.robot;
+    this.girth = Math.max(0.35, reach / DOG_REACH);
+    this.size = this.flies ? this.girth : Math.max(this.girth, (0.8 * tall) / DOG_REACH);
     if (fresh) this.middle.z = this.flies ? scene.robot.height : 0;
     this.version = scene.version;
     this.pick(this.picked);
@@ -556,6 +632,11 @@ export class Viewer {
     for (const { mesh } of this.things) (mesh.material as THREE.Material).dispose();
     this.bodies = [];
     this.things = [];
+    for (const flag of this.flags) {
+      this.scene.remove(flag.group);
+      flag.dispose();
+    }
+    this.flags = [];
   }
 
   /** Light up one object of the world. */
@@ -585,7 +666,7 @@ export class Viewer {
     const ahead = from === "road" ? 1.1 : 0;
     const { x, y } = this.middle.clone().add(new THREE.Vector3(ahead, 0, 0).applyAxisAngle(this.camera.up, yaw));
     const up = this.flies ? this.middle.z || 1 : 0;
-    const lift = up ? 0.8 * up : 0.2 * this.size; // low enough to see the shadow of something that flies
+    const lift = up ? 0.8 * up : 0.55 * (this.shown?.robot.tall ?? 0.36); // low enough to see the shadow of something that flies
     const goal = new THREE.Vector3(x, y, lift);
     const away = this.away() + 0.95 * up;
     const way = {
@@ -595,7 +676,9 @@ export class Viewer {
       top: [-0.001, 0, 1],
       road: [-0.74, 0.46, 0.44], // the lesson lies in the other corner
     }[from] as [number, number, number];
-    const back = { top: 1.3, road: 2.3 }[from as string] ?? 1;
+    const wide = this.flags.length && from === "corner" ? 1.7 : 1; // on a course, see what lies around it
+    if (wide > 1) way[2] = 0.75;
+    const back = ({ top: 1.3, road: 2.3 }[from as string] ?? 1) * wide;
     const to = new THREE.Vector3(...way).applyAxisAngle(this.camera.up, yaw).normalize().multiplyScalar(away * back).add(goal);
     if (!smooth) {
       this.controls.target.copy(goal);
@@ -630,7 +713,7 @@ export class Viewer {
       this.drag();
       if (this.shifted) {
         const { object, to } = this.shifted;
-        this.lanes.forEach((_, lane) => this.bodyOf(lane, object)?.position.setX(to[0]).setY(to[1] - 2 * this.aside * lane));
+        this.lanes.forEach((_, lane) => this.placeOf(lane, object)?.setX(to[0]).setY(to[1] - 2 * this.aside * lane));
       }
       const [mine, other] = [this.bodies[0]!.position, this.bodies[each]?.position];
       const before = this.away();
@@ -644,6 +727,9 @@ export class Viewer {
         const body = this.bodies[i * each];
         lane.group.visible = !!body;
         if (body) this.drawLane(lane, i, body);
+        const flag = this.flags[i];
+        const there = body && flag && Math.hypot(body.position.x - flag.group.position.x, body.position.y - flag.group.position.y) < REACH;
+        flag?.draw(now, !!there || this.picked === FLAG);
       });
     }
     if (this.glide) {
@@ -675,20 +761,20 @@ export class Viewer {
     (lane.shade.material as THREE.MeshBasicMaterial).opacity = 1 / (1 + 1.6 * up);
     lane.shade.position.set(x, y, 0.0015);
     lane.shade.rotation.z = lane.yaw;
-    lane.shade.scale.set(1.05 * this.size * (1 + up * 0.4), 0.72 * this.size * (1 + up * 0.4), 1);
+    lane.shade.scale.set(1.05 * this.girth * (1 + up * 0.4), 0.72 * this.girth * (1 + up * 0.4), 1);
 
     const last = lane.past.at(-1);
     if (last && Math.hypot(x - last[0], y - last[1]) > 0.6) lane.past.length = 0; // it was put back
     if (!lane.past.length || Math.hypot(x - lane.past.at(-1)![0], y - lane.past.at(-1)![1]) > 0.02) lane.past.push([x, y]);
     if (lane.past.length > 250) lane.past.shift();
-    lane.trail.draw(this.layers.trail ? lane.past : [], (s) => 0.5 * s, this.size);
+    lane.trail.draw(this.layers.trail ? lane.past : [], (s) => 0.5 * s, this.girth);
 
     const s = this.telemetry[i]?.samples.at(-1);
-    const asked = this.layers.motion && s ? arc([x, y], lane.yaw, s.asked, s.turn, 0.45 * this.size) : [];
-    const actual = this.layers.motion && s ? arc([x, y], lane.yaw, s.speed, s.turning, 0.45 * this.size) : [];
-    lane.asked.draw(asked, () => 0.6, this.size);
-    lane.actual.draw(actual, () => 0.95, this.size);
-    lane.tip.scale.setScalar(this.size);
+    const asked = this.layers.motion && s ? arc([x, y], lane.yaw, s.asked, s.turn, 0.45 * this.girth) : [];
+    const actual = this.layers.motion && s ? arc([x, y], lane.yaw, s.speed, s.turning, 0.45 * this.girth) : [];
+    lane.asked.draw(asked, () => 0.6, this.girth);
+    lane.actual.draw(actual, () => 0.95, this.girth);
+    lane.tip.scale.setScalar(this.girth);
     lane.tip.visible = actual.length > 1;
     if (actual.length > 1) {
       const [end, prior] = [actual.at(-1)!, actual.at(-2)!];

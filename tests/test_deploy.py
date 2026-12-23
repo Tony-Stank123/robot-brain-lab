@@ -11,6 +11,7 @@ from robotlab.deploy import SimulatedRobot, deploy, load_script, motors_of, onnx
 from robotlab.learned import LearnedBrain, read_brain
 from robotlab.robots import load_robot
 from robotlab.simulation import Simulation
+from robotlab.worlds import EMPTY, World
 
 
 def unpack(path, robot, tmp_path):
@@ -20,10 +21,10 @@ def unpack(path, robot, tmp_path):
     return about, next(p for p in tmp_path.iterdir() if p.is_dir())
 
 
-def assert_same_commands(folder, brain, robot, steps=60):
+def assert_same_commands(folder, brain, robot, steps=60, world=EMPTY):
     """Feed the exported controller and our own brain the same moments."""
     controller = load_script(folder).Brain(folder)
-    sim, machine = Simulation(robot, brain), SimulatedRobot(robot)
+    sim, machine = Simulation(robot, brain, world), SimulatedRobot(robot)
     sim.reset()
     sim.command = (0.4, 0.0, 0.1)
     machine.sim = sim
@@ -154,3 +155,51 @@ def test_the_controller_needs_no_disk_while_it_drives(tmp_path):
     (folder / "policy.npz").unlink()
     machine = SimulatedRobot("rover")
     assert len(controller.decide(machine.read(), (0.4, 0.0, 0.0))) == len(controller.offset)
+
+
+def test_a_flag_brain_finds_its_own_way_and_stops_there(tmp_path):
+    from test_server import flag_brain
+
+    flag_brain(tmp_path / "f.pt")
+    about, folder = unpack(tmp_path / "f.pt", "unitree_go1", tmp_path)
+    checked = about["checked_in_simulation"]
+    assert checked["worked"] and set(checked["ended"]) == {"It reached the flag."}
+    assert_same_commands(
+        folder, LearnedBrain.load(tmp_path / "f.pt"), "unitree_go1", world=World(flag=(2.0, 1.5))
+    )
+    readme = (folder / "README.md").read_text("utf8")
+    assert "`flag`" in readme and "when asked for" not in readme
+    senses = np.load(folder / "experience.npz")["flag"]
+    assert len(np.unique(senses[:, 2].round(1))) > 3  # it saw flags near and far
+
+
+def untrained(robot, path):
+    """Random numbers in place of a trained brain. Good enough to compare two ways to run it."""
+    made, machine = torch.Generator().manual_seed(0), load_robot(robot)
+    n, motors = sum(machine.senses.values()), len(machine.motors)
+    contents = {
+        "format": "robotlab/brain", "format_version": 1, "activation": "elu", "info": {"robot": robot},
+        "senses": dict(machine.senses), "mean": torch.zeros(1, n), "spread": torch.ones(1, n),
+        "layers": [{"weight": torch.randn(8, n, generator=made) / 5, "bias": torch.zeros(8)},
+                   {"weight": torch.randn(motors, 8, generator=made) / 5, "bias": torch.zeros(motors)}],
+    }  # fmt: skip
+    torch.save(contents, path)
+    return path
+
+
+@pytest.mark.parametrize("name", ["car", "crawler", "copter"])
+def test_a_machine_from_a_file_can_be_exported(name, tmp_path, monkeypatch):
+    import test_importer
+
+    from robotlab.importer import bring_in
+    from robotlab.project import make_project
+
+    monkeypatch.setattr("robotlab.robots.YOURS", tmp_path / "machines")
+    bring_in({"robot.urdf": getattr(test_importer, name)()}, tmp_path / "machines", name=name)
+    path = untrained(name, tmp_path / "b.pt")
+    (tmp_path / "out").mkdir()
+    _, folder = unpack(path, name, tmp_path / "out")
+    assert_same_commands(folder, LearnedBrain.load(path), name)
+    make_project(path, name, tmp_path / "p.zip")
+    with zipfile.ZipFile(tmp_path / "p.zip") as z:
+        assert "my-robot-brain/robot/robot.xml" in z.namelist()

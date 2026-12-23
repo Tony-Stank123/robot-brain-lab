@@ -38,6 +38,9 @@ class Robot:
     feet: tuple[str, ...] = ()  # short names of the parts meant to touch the ground
     foot_geoms: tuple[str, ...] = ()
     foot_names: tuple[str, ...] = ()  # the same, in plain words
+    skids: tuple[str, ...] = ()  # other shapes that may touch the ground
+    spins: tuple[str, ...] = ()  # joints that turn for ever, so their angle means nothing
+    imported: str = ""  # the day it was brought in, for machines made for other programs
     limbs: dict[str, tuple[str, ...]] = field(
         default_factory=dict
     )  # what can break, and its motors
@@ -50,21 +53,22 @@ class Robot:
         return self.kind == "rotors"
 
     @property
+    def angles(self) -> tuple[str, ...]:
+        """The joints with an angle that means something. Wheels can turn for ever."""
+        return tuple(j for j in self.joints if j not in self.spins)
+
+    @property
     def pretrained_path(self) -> Path:
         return self.folder / "brains" / "walker.pt"
 
     @property
     def senses(self) -> dict[str, int]:
-        """What a brain can feel, in the order training feeds it in, with the size of each.
-
-        Wheels can turn for ever, so their angle means nothing and is left out.
-        """
-        angles = 0 if self.kind == "wheels" else len(self.joints)
+        """What a brain can feel, in the order training feeds it in, with the size of each."""
         sizes = {
             "body_velocity": 3,
             "body_rotation": 3,
             "gravity": 3,
-            "joint_positions": angles,
+            "joint_positions": len(self.angles),
             "joint_speeds": len(self.joints),
             "last_action": len(self.motors),
             "command": 3,
