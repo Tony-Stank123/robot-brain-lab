@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import torch
 
-from robotlab.deploy import SimulatedRobot, deploy, load_controller, motors_of, onnx_model
+from robotlab.deploy import SimulatedRobot, deploy, load_script, motors_of, onnx_model
 from robotlab.learned import LearnedBrain, read_brain
 from robotlab.robots import load_robot
 from robotlab.simulation import Simulation
@@ -22,7 +22,7 @@ def unpack(path, robot, tmp_path):
 
 def assert_same_commands(folder, brain, robot, steps=60):
     """Feed the exported controller and our own brain the same moments."""
-    controller = load_controller(folder).Brain(folder)
+    controller = load_script(folder).Brain(folder)
     sim, machine = Simulation(robot, brain), SimulatedRobot(robot)
     sim.reset()
     sim.command = (0.4, 0.0, 0.1)
@@ -118,7 +118,7 @@ def pack(tmp_path_factory):
     ],
 )
 def test_it_stops_when_something_is_wrong(pack, change, words):
-    controller, machine = load_controller(pack), SimulatedRobot("rover")
+    controller, machine = load_script(pack), SimulatedRobot("rover")
     read = machine.read
     machine.read = lambda: read() | (change if machine.time > 4 else {})
     why = controller.run(machine, controller.Brain(pack), (0.5, 0, 0), 5, clock=machine)
@@ -126,7 +126,7 @@ def test_it_stops_when_something_is_wrong(pack, change, words):
 
 
 def test_the_stop_button_works_and_orders_are_limited(pack):
-    controller, machine = load_controller(pack), SimulatedRobot("rover")
+    controller, machine = load_script(pack), SimulatedRobot("rover")
     machine.stop_pressed = lambda: machine.time > 4
     asked = []
     brain = controller.Brain(pack)

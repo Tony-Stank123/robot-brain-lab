@@ -6,6 +6,7 @@ hardware, and the pack says so.
 
 import importlib.util
 import shutil
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -24,7 +25,7 @@ from .robots.base import PREFIX, Robot
 from .runs import as_csv, read_rows, write_json
 from .simulation import Simulation
 
-CONTROLLER = Path(__file__).parent / "examples" / "robot" / "run_on_robot.py"
+OUTSIDE = Path(__file__).parent / "examples" / "robot"  # files that work without this app
 MEANINGS = {
     "body_velocity": "speed of the body in m/s: forward, left, up. Real machines can only estimate it",
     "body_rotation": "turning speed in rad/s: roll, pitch, yaw",
@@ -260,16 +261,23 @@ class SimulatedRobot:
         return self.time
 
 
-def load_controller(folder: Path):
-    spec = importlib.util.spec_from_file_location("run_on_robot", Path(folder) / "run_on_robot.py")
+def load_script(folder: Path, name: str = "run_on_robot"):
+    """Import a script of a pack, with its own neighbour brain.py and no other."""
+    spec = importlib.util.spec_from_file_location(name, Path(folder) / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules.pop("brain", None)
+    sys.path.insert(0, str(folder))
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(folder))
+        sys.modules.pop("brain", None)
     return module
 
 
 def drive(folder: Path, robot: str, trials: int = 3, forward: float = 0.5) -> dict[str, Any]:
     """Drive the simulated machine with the exported controller, exactly as a real one would be."""
-    controller = load_controller(folder)
+    controller = load_script(folder)
     ends, speeds, fell = [], [], 0
     for trial in range(trials):
         machine = SimulatedRobot(robot, trial)
@@ -288,33 +296,44 @@ def drive(folder: Path, robot: str, trials: int = 3, forward: float = 0.5) -> di
     }
 
 
+def run_of(path: Path) -> Path | None:
+    """The training run a brain file came from."""
+    return next((p for p in path.parents[:2] if (p / "metrics.jsonl").exists()), None)
+
+
+def write_brain(path: Path, robot: str, folder: Path) -> dict[str, Any]:
+    """The brain as files that work without this app. Runs none of its code."""
+    machine = load_robot(robot)
+    if path.suffix == ".json":
+        design = read_design(path)
+        about = _describe(machine, dict(machine.senses), {})
+        about["network"] = False
+        code = {"code": design_code(design), "sensors": design["sensors"]}
+        _write_code(code, {}, about, folder)
+        about["trained"] = "Nothing was trained. This brain was designed by hand."
+    else:
+        contents = read_brain(path)
+        extras = contents.get("extras") or {}
+        about = _describe(machine, contents["senses"], extras)
+        _write_network(contents, folder)
+        _write_code(extras.get("instinct") or {}, extras.get("sensors") or {}, about, folder)
+        about["trained"] = contents["info"]
+    shutil.copyfile(OUTSIDE / "brain.py", folder / "brain.py")
+    write_json(folder / "deploy.json", about)
+    return about
+
+
 def deploy(path: str | Path, robot: str, out: str | Path) -> dict[str, Any]:
     """Write the pack as a zip file and return its description. Runs the brain's own code, if it has any."""
     path, out = Path(path), Path(out)
-    machine, brain = load_robot(robot), open_brain(path, robot)
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp) / f"{path.stem}-for-{robot}"
         folder.mkdir()
-        if path.suffix == ".json":
-            design = read_design(path)
-            about = _describe(machine, dict(machine.senses), {})
-            about["network"] = False
-            code = {"code": design_code(design), "sensors": design["sensors"]}
-            _write_code(code, {}, about, folder)
-            about["trained"] = "Nothing was trained. This brain was designed by hand."
-        else:
-            contents = read_brain(path)
-            extras = contents.get("extras") or {}
-            about = _describe(machine, contents["senses"], extras)
-            _write_network(contents, folder)
-            _write_code(extras.get("instinct") or {}, extras.get("sensors") or {}, about, folder)
-            about["trained"] = contents["info"]
-        shutil.copyfile(CONTROLLER, folder / "run_on_robot.py")
-        run = next(
-            (p for p in (path.parent, path.parent.parent) if (p / "metrics.jsonl").exists()), None
-        )
+        about = write_brain(path, robot, folder)
+        shutil.copyfile(OUTSIDE / "run_on_robot.py", folder / "run_on_robot.py")
+        run = run_of(path)
         about["has_training_data"] = bool(run and _write_training(run, folder))
-        about["experience_rows"] = record_experience(brain, robot, folder)
+        about["experience_rows"] = record_experience(open_brain(path, robot), robot, folder)
         write_json(folder / "deploy.json", about)
         about["checked_in_simulation"] = drive(folder, robot)
         write_json(folder / "deploy.json", about)
@@ -362,7 +381,7 @@ def _readme(a: dict[str, Any]) -> str:
         else "- There is no training data here, because this brain wasn't trained in your app.\n"
     )
     network = (
-        "- `policy.onnx`: the network, from raw senses to output, for other software\n- `policy.npz`: the same numbers, for `run_on_robot.py`\n"
+        "- `policy.onnx`: the network, from raw senses to output, for other software\n- `policy.npz`: the same numbers, for `brain.py`\n"
         if a["network"]
         else ""
     )
@@ -399,6 +418,7 @@ keep up. That is a help, not a guarantee. You need a stop button that works with
 ## What is in here
 
 - `run_on_robot.py`: a small controller, 50 decisions a second
+- `brain.py`: the brain, as code you can read
 - `deploy.json`: what each number means, in order, and what each motor does
 {network}{training}- `experience.npz`: {a["experience_rows"]:,} decisions of the finished brain in the simulator: what it felt and what it did. Load with
   `numpy.load`. Useful for teaching another brain, or comparing with recordings of your real machine

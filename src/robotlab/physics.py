@@ -97,13 +97,15 @@ def physics_hash(model: mujoco.MjModel) -> str:
     return digest.hexdigest()[:16]
 
 
-def differences(a: mujoco.MjModel, b: mujoco.MjModel) -> list[str]:
+def differences(
+    a: mujoco.MjModel, b: mujoco.MjModel, rtol: float = 1e-9, atol: float = 1e-12
+) -> list[str]:
     """List every physics setting that differs. An empty list means the same physics."""
     found = []
     for (name, x), (_, y) in zip(_fields(a), _fields(b), strict=True):
         if x.shape != y.shape:
             found.append(f"{name}: shape {x.shape} != {y.shape}")
-        elif not np.allclose(x, y, rtol=1e-9, atol=1e-12):
-            where = tuple(int(i) for i in np.argwhere(~np.isclose(x, y, rtol=1e-9, atol=1e-12))[0])
+        elif not np.allclose(x, y, rtol=rtol, atol=atol):
+            where = tuple(int(i) for i in np.argwhere(~np.isclose(x, y, rtol=rtol, atol=atol))[0])
             found.append(f"{name}{list(where)}: {x[where]} != {y[where]}")
     return found

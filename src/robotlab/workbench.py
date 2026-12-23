@@ -27,6 +27,10 @@ def _work(what: str, value: dict[str, Any], pipe) -> None:
             sizes = len(machine.joints), len(machine.foot_geoms), len(machine.motors)
             check_reward(Reward(value["name"], value["text"]), *sizes)
             pipe.send(("ok", None))
+        elif what == "judge":
+            from .judge import judge
+
+            pipe.send(("ok", judge(value["name"], value["text"], value["robot"])))
         elif what == "parameters":
             from .tasks import expert_settings
 
