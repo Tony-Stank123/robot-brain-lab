@@ -107,34 +107,18 @@ You can also write your own sensors and rewards, build worlds with ramps, stairs
 
 ## How it works
 
-```mermaid
-flowchart LR
-    subgraph once["50 times a second"]
-        direction LR
-        A["<b>Feel</b><br/>tilt, joints, distances,<br/>where the flag is"] --> B["<b>Decide</b><br/>a small neural network"]
-        B --> C["<b>Move</b><br/>one order for each motor"]
-        C --> D["<b>Physics</b><br/>MuJoCo"]
-        D --> A
-    end
-    D -- "points for getting closer,<br/>points lost for failing" --> E["<b>Learn</b><br/>PPO shifts the network<br/>towards what earned more"]
-    E -- "a slightly better brain" --> B
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/loop-dark.svg">
+  <img src="docs/media/loop-light.svg" width="100%" alt="A loop that runs 50 times a second: feel, decide, move, physics. Points for getting closer and points lost for failing go to a Learn step, which returns a slightly better brain">
+</picture>
 
 In training, 4096 copies do this at the same time on the graphics card. Brains are saved along the way, and each one takes a separate test on the processor, with
 the same starts every time. That keeps a rising score from hiding a robot that can't do its job.
 
-```mermaid
-flowchart TB
-    UI["<b>Page</b><br/>React and Three.js"] <-- "live view and orders" --> S["<b>Local server</b><br/>FastAPI, only on this PC"]
-    S --> P["<b>One robot, live</b><br/>MuJoCo on the processor"]
-    S --> T["<b>Training</b><br/>mjlab and RSL-RL on the graphics card"]
-    T -- "saved brains" --> E["<b>Tests</b><br/>fixed starts, torture test"]
-    E --> S
-    I["URDF or MuJoCo file"] --> R["<b>Machines</b>"]
-    R --> P
-    R --> T
-    S --> X["<b>Export</b><br/>Python project, or a pack for a robot"]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/parts-dark.svg">
+  <img src="docs/media/parts-light.svg" width="100%" alt="The page talks to a local server. The server runs one live robot on the processor, training on the graphics card, tests of the saved brains, and the export. Machines are built in or come from a file">
+</picture>
 
 ### A study made with it
 

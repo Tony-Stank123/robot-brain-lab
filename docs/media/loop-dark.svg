@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 372" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" role="img"><title>Feel, decide, move, physics, again and again. The points it earns improve the brain</title>
+<rect x="20" y="74" width="180" height="92" rx="8" fill="#338ced" fill-opacity="0.1" stroke="#338ced" stroke-width="1.5"/>
+<text x="110.0" y="107.0" font-size="16" font-weight="600" fill="#f0f6fc" text-anchor="middle">Feel</text>
+<text x="110.0" y="128.0" font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle">tilt, joints, distances,</text>
+<text x="110.0" y="146.0" font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle">where the flag is</text>
+<rect x="240" y="74" width="180" height="92" rx="8" fill="#338ced" fill-opacity="0.1" stroke="#338ced" stroke-width="1.5"/>
+<text x="330.0" y="116.0" font-size="16" font-weight="600" fill="#f0f6fc" text-anchor="middle">Decide</text>
+<text x="330.0" y="137.0" font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle">a small neural network</text>
+<rect x="460" y="74" width="180" height="92" rx="8" fill="#338ced" fill-opacity="0.1" stroke="#338ced" stroke-width="1.5"/>
+<text x="550.0" y="116.0" font-size="16" font-weight="600" fill="#f0f6fc" text-anchor="middle">Move</text>
+<text x="550.0" y="137.0" font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle">one order for each motor</text>
+<rect x="680" y="74" width="180" height="92" rx="8" fill="#338ced" fill-opacity="0.1" stroke="#338ced" stroke-width="1.5"/>
+<text x="770.0" y="107.0" font-size="16" font-weight="600" fill="#f0f6fc" text-anchor="middle">Physics</text>
+<text x="770.0" y="128.0" font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle">MuJoCo works out</text>
+<text x="770.0" y="146.0" font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle">what happens</text>
+<path d="M200.0 120.0L238.0 120.0" fill="none" stroke="#338ced" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M229 115L238 120L229 125Z" fill="#338ced"/>
+<circle r="6" fill="#338ced" opacity="0"><animateMotion dur="4s" repeatCount="indefinite" path="M200 120L238 120" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.0;0.20;1"/><animate attributeName="opacity" dur="4s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;0.001;0.20"/></circle>
+<path d="M420.0 120.0L458.0 120.0" fill="none" stroke="#338ced" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M449 115L458 120L449 125Z" fill="#338ced"/>
+<circle r="6" fill="#338ced" opacity="0"><animateMotion dur="4s" repeatCount="indefinite" path="M420 120L458 120" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.2;0.40;1"/><animate attributeName="opacity" dur="4s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;0.2;0.40"/></circle>
+<path d="M640.0 120.0L678.0 120.0" fill="none" stroke="#338ced" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M669 115L678 120L669 125Z" fill="#338ced"/>
+<circle r="6" fill="#338ced" opacity="0"><animateMotion dur="4s" repeatCount="indefinite" path="M640 120L678 120" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.4;0.60;1"/><animate attributeName="opacity" dur="4s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;0.4;0.60"/></circle>
+<path d="M770.0 74.0L770.0 34.0L110.0 34.0L110.0 72.0" fill="none" stroke="#338ced" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M105 63L110 72L115 63Z" fill="#338ced"/>
+<circle r="6" fill="#338ced" opacity="0"><animateMotion dur="4s" repeatCount="indefinite" path="M770 74L770 34L110 34L110 72" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.6;0.80;1"/><animate attributeName="opacity" dur="4s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;0.6;0.80"/></circle>
+<text x="440.0" y="24.0" font-size="14" font-weight="600" fill="#f0f6fc" text-anchor="middle">50 times a second</text>
+<rect x="220" y="262" width="220" height="92" rx="8" fill="#e76624" fill-opacity="0.1" stroke="#e76624" stroke-width="1.5"/>
+<text x="330.0" y="295.0" font-size="16" font-weight="600" fill="#f0f6fc" text-anchor="middle">Learn</text>
+<text x="330.0" y="316.0" font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle">PPO shifts the network</text>
+<text x="330.0" y="334.0" font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle">towards what earned more</text>
+<path d="M770.0 166.0L770.0 308.0L442.0 308.0" fill="none" stroke="#e76624" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M451 313L442 308L451 303Z" fill="#e76624"/>
+<circle r="6" fill="#e76624" opacity="0"><animateMotion dur="4s" repeatCount="indefinite" path="M770 166L770 308L442 308" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.6;0.80;1"/><animate attributeName="opacity" dur="4s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;0.6;0.80"/></circle>
+<path d="M330.0 262.0L330.0 168.0" fill="none" stroke="#e76624" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M335 177L330 168L325 177Z" fill="#e76624"/>
+<circle r="6" fill="#e76624" opacity="0"><animateMotion dur="4s" repeatCount="indefinite" path="M330 262L330 168" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.8;1.00;1"/><animate attributeName="opacity" dur="4s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;0.8;1.00"/></circle>
+<text x="606.0" y="298.0" font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle">points for getting closer</text>
+<text x="606.0" y="328.0" font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle">points lost for failing</text>
+<text x="344.0" y="220.0" font-size="13" font-weight="400" fill="#9198a1" text-anchor="start">a slightly better brain</text>
+</svg>

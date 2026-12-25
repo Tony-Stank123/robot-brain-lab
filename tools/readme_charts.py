@@ -221,9 +221,120 @@ def race(results: dict, c: dict, theme: str) -> None:
     g.save(f"race-{theme}.svg")
 
 
+def box(g: Chart, x, y, w, h, name, *lines, colour="wall") -> None:
+    g.add(
+        f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="8" fill="{g.c[colour]}" fill-opacity="0.1" '
+        f'stroke="{g.c[colour]}" stroke-width="1.5"/>'
+    )
+    top = y + h / 2 - 9 * len(lines) + 5
+    g.text(x + w / 2, top, name, 16, "ink", "middle", 600)
+    for i, words in enumerate(lines):
+        g.text(x + w / 2, top + 21 + 18 * i, words, 13, "soft", "middle")
+
+
+def arrow(g: Chart, points, colour="wall", begin=None, both=False) -> None:
+    """A line with a head. With `begin`, a dot also travels along it, once every 4 seconds."""
+    colour = g.c[colour]
+    g.line(points, colour, 2)
+    for (ax, ay), (bx, by) in [points[-2:]] + ([points[1::-1]] if both else []):
+        dx, dy = (bx > ax) - (bx < ax), (by > ay) - (by < ay)
+        a, b = (
+            (bx - 9 * dx - 5 * dy, by - 9 * dy - 5 * dx),
+            (bx - 9 * dx + 5 * dy, by - 9 * dy + 5 * dx),
+        )
+        g.add(f'<path d="M{a[0]} {a[1]}L{bx} {by}L{b[0]} {b[1]}Z" fill="{colour}"/>')
+    if begin is not None:
+        d = "M" + "L".join(f"{x} {y}" for x, y in points)
+        end = begin + 0.2
+        g.add(
+            f'<circle r="6" fill="{colour}" opacity="0"><animateMotion dur="4s" repeatCount="indefinite" path="{d}" '
+            f'calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;{begin};{end:.2f};1"/>'
+            f'<animate attributeName="opacity" dur="4s" repeatCount="indefinite" calcMode="discrete" '
+            f'values="0;1;0" keyTimes="0;{max(begin, 0.001)};{end:.2f}"/></circle>'
+        )
+
+
+def loop(c: dict, theme: str) -> None:
+    """What happens in every step, and how the brain gets better."""
+    g = Chart(
+        880,
+        372,
+        c,
+        "Feel, decide, move, physics, again and again. The points it earns improve the brain",
+    )
+    steps = [
+        ("Feel", "tilt, joints, distances,", "where the flag is"),
+        ("Decide", "a small neural network"),
+        ("Move", "one order for each motor"),
+        ("Physics", "MuJoCo works out", "what happens"),
+    ]
+    for i, words in enumerate(steps):
+        box(g, 20 + 220 * i, 74, 180, 92, *words, colour="blue")
+    for i in range(3):
+        arrow(g, [(200 + 220 * i, 120), (238 + 220 * i, 120)], "blue", 0.2 * i)
+    arrow(g, [(770, 74), (770, 34), (110, 34), (110, 72)], "blue", 0.6)
+    g.text(440, 24, "50 times a second", 14, "ink", "middle", 600)
+    box(
+        g,
+        220,
+        262,
+        220,
+        92,
+        "Learn",
+        "PPO shifts the network",
+        "towards what earned more",
+        colour="orange",
+    )
+    arrow(g, [(770, 166), (770, 308), (442, 308)], "orange", 0.6)
+    arrow(g, [(330, 262), (330, 168)], "orange", 0.8)
+    g.text(606, 298, "points for getting closer", 13, "soft", "middle")
+    g.text(606, 328, "points lost for failing", 13, "soft", "middle")
+    g.text(344, 220, "a slightly better brain", 13)
+    g.save(f"loop-{theme}.svg")
+
+
+def parts(c: dict, theme: str) -> None:
+    """What the app is made of."""
+    g = Chart(
+        880,
+        352,
+        c,
+        "The parts of the app: page, local server, live robot, training, tests, machines, export",
+    )
+    box(g, 12, 132, 170, 84, "Page", "React and Three.js", colour="blue")
+    box(g, 246, 132, 180, 84, "Local server", "FastAPI, only on this PC", colour="blue")
+    box(g, 246, 256, 180, 84, "Export", "a Python project, or", "a pack for a robot", colour="aqua")
+    box(g, 490, 12, 180, 84, "One robot, live", "MuJoCo on the processor", colour="blue")
+    box(
+        g,
+        490,
+        132,
+        180,
+        84,
+        "Training",
+        "mjlab and RSL-RL on",
+        "the graphics card",
+        colour="orange",
+    )
+    box(g, 490, 256, 180, 84, "Tests", "fixed starts,", "torture test", colour="orange")
+    box(g, 710, 12, 158, 84, "Machines", "built in, or a URDF", "or MuJoCo file", colour="aqua")
+    arrow(g, [(184, 174), (244, 174)], both=True)
+    arrow(g, [(426, 160), (488, 160)])
+    arrow(g, [(456, 160), (456, 54), (488, 54)])
+    arrow(g, [(710, 54), (672, 54)])
+    arrow(g, [(789, 96), (789, 174), (672, 174)])
+    arrow(g, [(580, 216), (580, 254)])
+    g.text(592, 240, "saved brains", 13)
+    arrow(g, [(490, 298), (456, 298), (456, 194), (428, 194)])
+    arrow(g, [(336, 216), (336, 254)])
+    g.save(f"parts-{theme}.svg")
+
+
 if __name__ == "__main__":
     results = json.loads((MEDIA / "results.json").read_text("utf8"))
     for theme, colours in THEMES.items():
         learning(results, colours, theme)
         study(colours, theme)
         race(results, colours, theme)
+        loop(colours, theme)
+        parts(colours, theme)
