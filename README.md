@@ -11,6 +11,8 @@
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-257de0)
 [![Physics: MuJoCo](https://img.shields.io/badge/physics-MuJoCo-257de0)](https://mujoco.org)
 
+**[Download for Windows](https://github.com/Tony-Stank123/robot-brain-lab/releases/latest/download/Robot-Brain-Lab-Setup.exe)** (112 MB)
+
 [See it learn](#see-it-learn) &nbsp;•&nbsp; [Any machine](#bring-your-own-machine) &nbsp;•&nbsp; [How it works](#how-it-works) &nbsp;•&nbsp; [Get started](#get-started) &nbsp;•&nbsp; [Limits](#what-it-cant-do) &nbsp;•&nbsp; [Watch the video](docs/media/demo.mp4)
 
 <img src="docs/media/flag.webp" width="100%" alt="The app: a robot dog runs around two walls and reaches a green flag in 3.5 seconds, beside the tools to build the course">
@@ -139,6 +141,16 @@ ended up less accurate and used more energy. [Read the report](REPORT.md).
 | To use it | 64-bit Windows 10 or 11. So far it has only run on one PC, with Windows 11 |
 | To train on the graphics card | An NVIDIA card with a driver from the R580 series or newer, 2.3 GB of free graphics memory and 3 GB of RAM |
 
+### The Windows app
+
+1. Download [Robot-Brain-Lab-Setup.exe](https://github.com/Tony-Stank123/robot-brain-lab/releases/latest/download/Robot-Brain-Lab-Setup.exe) (112 MB) and open it. It needs no administrator rights.
+2. Windows will probably say "Windows protected your PC", because the file isn't signed: a certificate costs money. If you trust this project, choose **More info**, then
+   **Run anyway**. A PC with Smart App Control turned on may refuse it.
+3. To train on an NVIDIA card, open **Train** in the app and let it download the extra parts (2.4 GB). Everything else works without them.
+
+To check your download, compare its SHA-256 with the one on the [release page](https://github.com/Tony-Stank123/robot-brain-lab/releases/latest). To remove the app, use **Installed apps** in Windows. Your own work stays in
+`%USERPROFILE%\Robot Brain Lab`. [packaging/windows](packaging/windows/README.md) explains how the file is made.
+
 ### From the source code
 
 This way needs the NVIDIA card, about 5 GB of disk and [uv](https://docs.astral.sh/uv/).
@@ -151,11 +163,6 @@ cd robot-brain-lab
 
 Your browser opens at http://127.0.0.1:8000. The first start downloads several GB. Press Ctrl+C in the window to stop. The Python environment is kept in
 `%USERPROFILE%\.robotlab\venv`, because Windows can't load PyTorch from very long folder names. Delete that folder to remove it.
-
-### As a Windows app
-
-There is no download yet. [packaging/windows](packaging/windows/README.md) explains how to make `Robot Brain Lab Setup.exe` (about 110 MB). The app has its own window and works
-without an NVIDIA card, except for training on it. The parts for that are one more download, which the **Train** screen offers.
 
 ### Your first ten minutes
 

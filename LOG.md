@@ -336,3 +336,5 @@ up, and the example dog reached the flag.
 - `samples/spider.urdf` is a small six-legged machine for trying **Bring in a machine**.
 - The README got recordings, a video and charts. The recordings show the real app and real brains, at true speed unless they say otherwise. The charts are drawn from measured
   results in `docs/media/results.json` by `tools/readme_charts.py`.
+- Version 0.10.0 is a download on GitHub now. The setup file was built again so that it contains the MIT licence. Checked in a fresh folder: it installs, the window opens and closes, the
+  dog reaches the flag in 3.5 s, and `samples/spider.urdf` comes in. Windows Defender finds nothing. It isn't signed, and it hasn't been tried on a second PC.

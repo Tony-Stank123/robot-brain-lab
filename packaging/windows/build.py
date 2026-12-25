@@ -194,7 +194,8 @@ def webview(files: Path, work: Path) -> None:
                        "runtimes/win-x64/native/WebView2Loader.dll"):  # fmt: skip
             (files / Path(source).name).write_bytes(z.read(source))
         (files / "LICENSES.txt").write_bytes(
-            b"Robot Brain Lab includes free software. The licence of each Python package is in\r\n"
+            (ROOT / "LICENSE").read_text("utf8").replace("\n", "\r\n").encode("utf8")
+            + b"\r\nRobot Brain Lab includes free software by others. The licence of each Python package is in\r\n"
             b"engine\\Lib\\site-packages, in the folder ending in .dist-info, and Python's own in engine\\LICENSE.txt.\r\n"
             b"The robot models keep their licences in engine\\Lib\\site-packages\\robotlab\\robots, and\r\n"
             b"NOTICES.txt in engine\\Lib\\site-packages\\robotlab\\web_dist has those of the screens.\r\n\r\n"
