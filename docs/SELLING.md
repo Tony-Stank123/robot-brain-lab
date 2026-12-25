@@ -11,7 +11,7 @@ The app works on the PC it was made on. Nobody else has used it yet. That is why
 |---|---|
 | One setup file, own window, uninstaller | Not signed, so Windows warns people who download it |
 | Ten lessons, an example training run, project export | Not tried on another PC, on Windows 10, or without an NVIDIA card |
-| Licence texts of everything inside (Settings, **Licences**) | No licence for the app itself |
+| Licence texts of everything inside (Settings, **Licences**) | No setup file to download yet |
 | No account, and nothing is sent anywhere | No address where buyers can get help |
 
 ## Do these in order
@@ -20,7 +20,7 @@ The app works on the PC it was made on. Nobody else has used it yet. That is why
    It costs nothing, and it finds the problems that would otherwise become refunds and bad reviews.
 2. **Check the name.** No product called exactly "Robot Brain Lab" turned up, but a company named [RobotLAB](https://www.robotlab.com/)
    sells robots and lessons to schools, which is close. Search the trademark register of your country before you spend anything on the name.
-3. **Choose a licence for the app.** Closed (you keep all rights) or open source. This decides the next step.
+3. **The licence is chosen:** MIT, since 2026-12-25. Anyone may use, change and sell the code. You can still sell the app, lessons or help, but so can others.
 4. **Choose where to offer it.** See below.
 5. **Set up an address for questions**, and put it in the listing.
 

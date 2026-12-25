@@ -327,3 +327,10 @@ machine they want.
 up, and the example dog reached the flag.
 
 **Not checked.** Other robots than the ones named here, a real drop of a folder by hand, another PC, Windows 10, and any real robot.
+
+## 2026-12-25: published under the MIT licence
+
+- The project got a licence (MIT) and went to GitHub.
+- The email address in the 23 commits so far was replaced with GitHub's private one. That gave every commit a new number. The two example runs name the
+  commit they were made with, so those numbers were updated. Nothing else in the history changed.
+- `samples/spider.urdf` is a small six-legged machine for trying **Bring in a machine**.

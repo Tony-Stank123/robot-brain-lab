@@ -3,6 +3,8 @@ name = "robotlab"
 version = "0.10.0"
 description = "Robot Brain Lab: design, train and test robot brains in simulation"
 requires-python = "==3.12.*"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
   "mujoco==3.11.0",
   "numpy==2.5.5",

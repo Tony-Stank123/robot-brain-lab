@@ -16,9 +16,8 @@ Build a brain for a simulated robot, train it, and find out what knocks it down.
 
 ## The Windows app
 
-Run `Robot Brain Lab Setup.exe` and press **Install**. It needs 64-bit Windows and about 200 MB. It has been tried on one PC with Windows 11. Training also needs an NVIDIA
-graphics card and one bigger download, which the **Train** screen offers. [packaging/windows](packaging/windows/README.md) explains how the
-setup file is made.
+There is no download here yet. [packaging/windows](packaging/windows/README.md) explains how to make the setup file, `Robot Brain Lab Setup.exe`. Run it and press **Install**. It needs 64-bit Windows and about 200 MB. It has been tried on one PC with Windows 11. Training also needs an NVIDIA
+graphics card and one bigger download, which the **Train** screen offers.
 
 ## Start from the source code
 
@@ -26,6 +25,8 @@ You need Windows 10 or 11, an NVIDIA graphics card with a driver from the R580 s
 [uv](https://docs.astral.sh/uv/).
 
 ```powershell
+git clone https://github.com/Tony-Stank123/robot-brain-lab
+cd robot-brain-lab
 .\start.cmd
 ```
 
@@ -94,6 +95,11 @@ If that fails with a "path too long" error, move the project to a shorter folder
 
 More: [design](docs/DESIGN.md), [plan](PLAN.md), [dated log](LOG.md), [ideas for later](LATER.md), [60-second demo](docs/DEMO.md),
 [test with friends](docs/FRIEND_TEST.md), [selling or sharing it](docs/SELLING.md).
+
+## Licence
+
+[MIT](LICENSE): use it, change it and share it, as long as the licence text stays with it. The parts made by others keep their own licences.
+Most of the code was written with an AI assistant, Claude.
 
 ## Credits
 
