@@ -1,28 +1,163 @@
+<div align="center">
+
+<img src="docs/media/icon.svg" width="88" alt="">
+
 # Robot Brain Lab
 
-Build a brain for a simulated robot, train it, and find out what knocks it down. It runs on your own computer.
+**Build a brain for a simulated robot, train it on your own PC, and find out what knocks it down.**
 
-![A robot dog in front of stairs, with the tools to build a world beside it](docs/pictures/world.png)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-257de0)](LICENSE)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-257de0)
+![Python 3.12](https://img.shields.io/badge/Python-3.12-257de0)
+[![Physics: MuJoCo](https://img.shields.io/badge/physics-MuJoCo-257de0)](https://mujoco.org)
 
-- **Lessons:** ten short ones with goals the app checks, from steering a robot to training and exporting your own brain.
-- **Machines:** a robot dog (Unitree Go1), a drone, a rover, or almost any other: bring in a URDF or MuJoCo file and the app works out the rest.
-- **Reach the flag:** place a flag behind obstacles and let the machine learn to get there. It loses points for failing, and earns more the faster it is.
-- **Brains:** connected nodes, a neural network, your own Python, or a hybrid in which a network learns on top of your nodes or code.
-- **Worlds:** boxes, balls, ramps, stairs, walls, gates, ice and a flag.
-- **Your own parts:** sensors, rewards and machines are files you can write.
-- **Nothing hidden:** **Code** shows the Python behind every brain, and **Export** makes a project for GitHub or a pack for a real robot.
+[See it learn](#see-it-learn) &nbsp;•&nbsp; [Any machine](#bring-your-own-machine) &nbsp;•&nbsp; [How it works](#how-it-works) &nbsp;•&nbsp; [Get started](#get-started) &nbsp;•&nbsp; [Limits](#what-it-cant-do) &nbsp;•&nbsp; [Watch the video](docs/media/demo.mp4)
 
-**Results come from simulation and may not transfer to a real robot.** No exported brain has been tried on real hardware.
+<img src="docs/media/flag.webp" width="100%" alt="The app: a robot dog runs around two walls and reaches a green flag in 3.5 seconds, beside the tools to build the course">
 
-## The Windows app
+<sub>A dog that taught itself the way to the flag. Recorded in the app at true speed.</sub>
 
-There is no download here yet. [packaging/windows](packaging/windows/README.md) explains how to make the setup file, `Robot Brain Lab Setup.exe`. Run it and press **Install**. It needs 64-bit Windows and about 200 MB. It has been tried on one PC with Windows 11. Training also needs an NVIDIA
-graphics card and one bigger download, which the **Train** screen offers.
+</div>
 
-## Start from the source code
+Robot Brain Lab is a desktop app for learning how robots learn. You see a robot dog walk within a minute, and then you take it apart: push it over, build a brain from
+nodes, read the Python behind it, and train a neural network with reinforcement learning on your own graphics card. There is no account and no cloud.
 
-You need Windows 10 or 11, an NVIDIA graphics card with a driver from the R580 series or newer, about 5 GB of free disk, and
-[uv](https://docs.astral.sh/uv/).
+> [!IMPORTANT]
+> Everything here happens in simulation. No brain made with this app has been tried on a real robot.
+
+## See it learn
+
+You place a flag and some obstacles. Thousands of copies of the robot then try to reach it. Getting closer and arriving earns points, more so when it is quick. Falling or
+running out of time costs points. Nobody shows it the way.
+
+<img src="docs/media/learning.webp" width="100%" alt="Three recordings of the same course. After 5 million steps the dog stands still. After 7.5 million it slowly walks around the walls. After 30 million it runs to the flag in 2 seconds, again and again">
+
+<sub>One training run, started from nothing and saved along the way. True speed.</sub>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/learning-dark.svg">
+  <img src="docs/media/learning-light.svg" width="100%" alt="Two charts for a dog, a four-legged machine and a rover. All reach the flag in 10 of 10 tries after 7.5 million steps. Their times then fall to 2.5, 2.4 and 6.5 seconds">
+</picture>
+
+| Machine | Started from | Practice | Reached the flag | Average time |
+|---|---|---|---|---|
+| Dog that can walk, steered straight at the flag | – | none on the course | 0 of 10 | – |
+| Dog | nothing | 30 million steps | **10 of 10** | **2.0 s** |
+| Four-legged machine from a URDF file | nothing | 15 million steps | **10 of 10** | **2.4 s** |
+| Rover | nothing | 10 million steps | **10 of 10** | **6.5 s** |
+| Car from a URDF file | nothing | 10 million steps | 9 of 10 | 6.2 s |
+| Drone | a brain that could fly | 8 million steps | **10 of 10** | **1.4 s** |
+
+<sub>Measured on an RTX 4050 laptop. Each row is one training run, tested from 10 fixed starts. These show that it works, not which machine is best. [All settings](docs/LAB.md#reaching-a-flag)</sub>
+
+<img src="docs/media/training.webp" width="100%" alt="The Train screen, sped up. A dog stands still, then stumbles into walls, then runs to the flag, while the charts beside it fill up">
+
+<sub>Ten minutes of training in eight seconds. This is a second run with another seed. It learned a little later: 2 of 10 after 7.5 million steps, 10 of 10 after 12.4 million.</sub>
+
+### The same course from above
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/race-dark.svg">
+  <img src="docs/media/race-light.svg" width="100%" alt="The course from above with three moving dots. The dog and the car go around both walls, the drone flies straight over them">
+</picture>
+
+<sub>The paths they really took in their first test, at true speed. The dog and the car had to go around. The drone found out that it can fly over the walls.</sub>
+
+## Bring your own machine
+
+Drop in a **URDF** or **MuJoCo** file, with its shapes, as a folder or a zip. The app finds the legs, wheels or rotors, the motors and a pose to stand in. It tells you what it had to
+guess, and lets you correct it.
+
+<img src="docs/media/import.webp" width="100%" alt="A zip file is chosen in the app, and a humanoid robot appears, standing, beside a list of what the app found in the file">
+
+<sub>A Unitree G1 humanoid with 29 motors. About ten seconds of reading are cut out.</sub>
+
+Then train it like any other machine:
+
+<img src="docs/media/machines.webp" width="100%" alt="Four recordings: a humanoid walks, a car steers around a box to the flag, a four-legged machine runs to the flag, and a drone flies over a wall to the flag">
+
+To try it now, use the six-legged [samples/spider.urdf](samples/spider.urdf).
+
+## What else is inside
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/media/shoves.webp" alt="Two dogs side by side are shoved. One falls over and gets up. Then one leg goes limp and the other dog falls">
+<b>Find out what breaks it.</b> Shove it, ice the floor, add weight, make a leg limp. Two brains can face the same trouble side by side.
+</td>
+<td width="50%" valign="top">
+<img src="docs/media/nodes.webp" alt="A brain made of connected nodes runs, and the dog's walk changes when a number is changed">
+<b>Build a brain from nodes.</b> Change a number and the walk changes. One click turns the nodes into Python that you can edit.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/pictures/learn.png" alt="The first lesson, with its goals ticked off beside the walking dog">
+<b>Ten short lessons.</b> From steering to training and exporting, with goals that the app checks itself.
+</td>
+<td width="50%" valign="top">
+<img src="docs/pictures/code.png" alt="The Python code behind a trained brain">
+<b>Nothing hidden.</b> Read the code behind every brain, and export it as a project that runs without this app.
+</td>
+</tr>
+</table>
+
+You can also write your own sensors and rewards, build worlds with ramps, stairs and ice, and run studies over several seeds.
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph once["50 times a second"]
+        direction LR
+        A["<b>Feel</b><br/>tilt, joints, distances,<br/>where the flag is"] --> B["<b>Decide</b><br/>a small neural network"]
+        B --> C["<b>Move</b><br/>one order for each motor"]
+        C --> D["<b>Physics</b><br/>MuJoCo"]
+        D --> A
+    end
+    D -- "points for getting closer,<br/>points lost for failing" --> E["<b>Learn</b><br/>PPO shifts the network<br/>towards what earned more"]
+    E -- "a slightly better brain" --> B
+```
+
+In training, 4096 copies do this at the same time on the graphics card. Brains are saved along the way, and each one takes a separate test on the processor, with
+the same starts every time. That keeps a rising score from hiding a robot that can't do its job.
+
+```mermaid
+flowchart TB
+    UI["<b>Page</b><br/>React and Three.js"] <-- "live view and orders" --> S["<b>Local server</b><br/>FastAPI, only on this PC"]
+    S --> P["<b>One robot, live</b><br/>MuJoCo on the processor"]
+    S --> T["<b>Training</b><br/>mjlab and RSL-RL on the graphics card"]
+    T -- "saved brains" --> E["<b>Tests</b><br/>fixed starts, torture test"]
+    E --> S
+    I["URDF or MuJoCo file"] --> R["<b>Machines</b>"]
+    R --> P
+    R --> T
+    S --> X["<b>Export</b><br/>Python project, or a pack for a robot"]
+```
+
+### A study made with it
+
+Does it help to give a robot a hand-written walk to start from? Five dogs were trained each way. The hybrids passed the walking test after a third of the practice, but
+ended up less accurate and used more energy. [Read the report](REPORT.md).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/study-dark.svg">
+  <img src="docs/media/study-light.svg" width="100%" alt="Walking speed against practice. Hybrids reach the asked speed at about 3 million steps, learning alone at about 12 million, and learning alone ends closer to it">
+</picture>
+
+<sub>Averages of five dogs each. The bands are 95% confidence intervals.</sub>
+
+## Get started
+
+| | You need |
+|---|---|
+| To use it | 64-bit Windows 10 or 11. So far it has only run on one PC, with Windows 11 |
+| To train on the graphics card | An NVIDIA card with a driver from the R580 series or newer, 2.3 GB of free graphics memory and 3 GB of RAM |
+
+### From the source code
+
+This way needs the NVIDIA card, about 5 GB of disk and [uv](https://docs.astral.sh/uv/).
 
 ```powershell
 git clone https://github.com/Tony-Stank123/robot-brain-lab
@@ -30,40 +165,51 @@ cd robot-brain-lab
 .\start.cmd
 ```
 
-Your browser opens at http://127.0.0.1:8000. The first start downloads several GB. Press Ctrl+C in the window to stop.
+Your browser opens at http://127.0.0.1:8000. The first start downloads several GB. Press Ctrl+C in the window to stop. The Python environment is kept in
+`%USERPROFILE%\.robotlab\venv`, because Windows can't load PyTorch from very long folder names. Delete that folder to remove it.
 
-`start.cmd` keeps the Python environment in `%USERPROFILE%\.robotlab\venv`, because Windows can't load PyTorch from very long folder names.
-Delete that folder to remove it.
+### As a Windows app
 
-## Your first ten minutes
+There is no download yet. [packaging/windows](packaging/windows/README.md) explains how to make `Robot Brain Lab Setup.exe` (about 110 MB). The app has its own window and works
+without an NVIDIA card, except for training on it. The parts for that are one more download, which the **Train** screen offers.
 
-The app opens on **Learn**, with a **pre-trained** dog that already walks. Press **Start lesson 1** and follow the goals, or look around by yourself:
+### Your first ten minutes
 
-1. **Watch:** steer the robot with the round pad or the arrow keys.
-2. **Test:** shove it, ice the floor, add weight, tilt the ground, or break a leg. You can put two brains side by side.
-3. **Build:** press **Run** to run a brain made of nodes. Change a number and watch the robot change. **Practise** lets the computer look for better
-   numbers, on any PC. **To code** turns your nodes into Python. That makes a copy: Python doesn't turn back into nodes.
-4. **Train:** look at the example run, or press **New training**. A dog takes about 10 minutes on an RTX 4050 laptop. Close games first, because training
-   needs about 2.3 GB of graphics memory and 3 GB of RAM. You can pause, close the app and continue later.
+1. **Learn:** press **Start lesson 1**, or look around by yourself.
+2. **Watch:** steer the robot with the round pad or the arrow keys.
+3. **Test:** choose **Brutal** and shove it.
+4. **World:** press **Open**, choose **Flag course**, then **Watch one that can**.
+5. **Train:** press **Train it to reach the flag**. It takes 5 to 10 minutes on an RTX 4050 laptop. Close games first.
 
-**World** is where you place obstacles and the flag. **Watch one that can** shows a dog that already learned to reach it. To use another robot, open the list of
-machines at the top and choose **Bring in a machine**. **Lab** compares runs, shows every setting and holds the results of studies. After the last lesson, the app
-suggests where to go next: free courses, tools professionals use, and small robots you can build.
+## What it can't do
 
-## For researchers
-
-[docs/LAB.md](docs/LAB.md) covers settings, commands, the Python API, plugins and multi-seed studies.
-[REPORT.md](REPORT.md) is a study made with these tools: does a hand-written instinct help a dog learn to walk?
-It passed the walking test in about a third of the practice, but ended up less accurate and used more energy.
+- **Real robots:** untested. Motors lag and sensors are noisy, so expect a gap. [Read the warnings](#safety) first.
+- **Rough ground:** training happens on flat floors. The ready-made dog slows from 0.49 to 0.12 m/s on a 10 degree hill.
+- **Machines:** arms come in, but there is no task for them yet. Ball joints, tank tracks, water and wings don't work. If a file doesn't say how strong its motors
+  are, the app estimates it.
+- **Mac and Linux:** not yet.
 
 ## Safety
 
 - The app only listens on your own computer.
-- Code brains, sensors and rewards are ordinary Python with full access to your files. They run in a separate process with time limits,
-  which catches crashes and endless loops. **It isn't a secure sandbox.** Read a brain you got from someone else before you run it.
+- Brains, sensors and rewards written as code are ordinary Python with full access to your files. They run in a separate process with time limits, which catches crashes and endless
+  loops. **It isn't a secure sandbox.** Read a brain you got from someone else before you run it.
 - Real robots can hurt people. Read the README in an exported pack before you connect anything.
 
-## Check and change it
+## Documentation
+
+| | |
+|---|---|
+| [Lab guide](docs/LAB.md) | Settings, commands, Python API, your own machines, studies |
+| [Report](REPORT.md) | Does a hand-written instinct help a dog learn to walk? |
+| [Design](docs/DESIGN.md), [plan](PLAN.md) | How it looks and why it was built this way |
+| [Log](LOG.md), [ideas for later](LATER.md) | What was built, measured, broken and left out |
+| [Test it with friends](docs/FRIEND_TEST.md), [sharing it](docs/SELLING.md) | Finding out if anyone wants it |
+
+<details>
+<summary><b>Working on the code</b></summary>
+
+<br/>
 
 ```powershell
 $env:Path = "$env:USERPROFILE\.robotlab\venv\Scripts;$env:Path"
@@ -79,13 +225,14 @@ npm test
 npm run build
 ```
 
-If that fails with a "path too long" error, move the project to a shorter folder.
+If that fails with a "path too long" error, move the project to a shorter folder. The charts on this page are drawn from measured results by
+`python tools/readme_charts.py`.
 
 | Path | What it is |
 |---|---|
 | `src/robotlab/simulation.py`, `play.py` | One robot on the processor, and the live view |
 | `src/robotlab/labenv.py`, `tasks.py`, `train.py` | Thousands of robots on the graphics card |
-| `src/robotlab/blocks.py`, `programs.py`, `learned.py` | The block compiler, code brains, sensors and rewards, and trained brains |
+| `src/robotlab/blocks.py`, `programs.py`, `learned.py` | The node compiler, code brains, sensors and rewards, and trained brains |
 | `src/robotlab/evaluate.py`, `torture.py`, `study.py` | Tests and experiments |
 | `src/robotlab/deploy.py`, `project.py` | The pack for real robots, and the project for GitHub |
 | `src/robotlab/tune.py` | Practice without a graphics card |
@@ -93,21 +240,16 @@ If that fails with a "path too long" error, move the project to a shorter folder
 | `src/robotlab/flag.py` | The way to the flag, and its points |
 | `src/robotlab/server.py`, `web/` | The local server and the page |
 
-More: [design](docs/DESIGN.md), [plan](PLAN.md), [dated log](LOG.md), [ideas for later](LATER.md), [60-second demo](docs/DEMO.md),
-[test with friends](docs/FRIEND_TEST.md), [selling or sharing it](docs/SELLING.md).
+</details>
 
-## Licence
+## Licence and credits
 
-[MIT](LICENSE): use it, change it and share it, as long as the licence text stays with it. The parts made by others keep their own licences.
-Most of the code was written with an AI assistant, Claude.
+[MIT](LICENSE): use it, change it and share it, as long as the licence text stays with it. The parts made by others keep their own licences. Most of the code was written with an
+AI assistant, Claude.
 
-## Credits
-
-- Unitree Go1 model: Unitree Robotics (BSD-3-Clause), via MuJoCo Menagerie and mjlab. See
-  [NOTICE.md](src/robotlab/robots/go1/NOTICE.md). The drone and rover were made for this project.
-- Physics: [MuJoCo](https://mujoco.org) and MuJoCo Warp (Apache-2.0). Todorov, Erez and Tassa, "MuJoCo: A physics engine for
-  model-based control", IROS 2012.
-- Training: [mjlab](https://github.com/mujocolab/mjlab) (Apache-2.0) and [RSL-RL](https://github.com/leggedrobotics/rsl_rl)
-  (BSD-3-Clause). The learning method is PPO: Schulman and others, "Proximal Policy Optimization Algorithms",
-  [arXiv:1707.06347](https://arxiv.org/abs/1707.06347), 2017.
-- Page: React, Three.js, React Flow and CodeMirror (MIT). Font: Mona Sans (SIL Open Font License 1.1). Icons: Fluent UI System Icons (MIT).
+- **Robots:** the Go1 model is by Unitree Robotics (BSD-3-Clause), via MuJoCo Menagerie and mjlab, see [NOTICE.md](src/robotlab/robots/go1/NOTICE.md). The G1 in the recordings
+  is also theirs and isn't included. This project has no connection to Unitree. The drone and rover were made for it.
+- **Physics:** [MuJoCo](https://mujoco.org) and MuJoCo Warp (Apache-2.0). Todorov, Erez and Tassa, "MuJoCo: A physics engine for model-based control", IROS 2012.
+- **Training:** [mjlab](https://github.com/mujocolab/mjlab) (Apache-2.0) and [RSL-RL](https://github.com/leggedrobotics/rsl_rl) (BSD-3-Clause). The method is PPO: Schulman and
+  others, "Proximal Policy Optimization Algorithms", [arXiv:1707.06347](https://arxiv.org/abs/1707.06347), 2017.
+- **Page:** React, Three.js, React Flow and CodeMirror (MIT). Font: Mona Sans (SIL Open Font License 1.1). Icons: Fluent UI System Icons (MIT).

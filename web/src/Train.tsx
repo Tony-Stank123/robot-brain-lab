@@ -68,7 +68,7 @@ const PLAIN = {
 };
 const FRESH = { task: "steer" as Task, goals: {} as Record<string, number>, steps: 30, inWorld: false, more: PLAIN };
 
-/** Finding the way to a flag starts from a brain that can already move, if there is one. That takes minutes instead of hours. */
+/** Finding the way to a flag starts from a brain that can already move, if there is one. */
 const flagDraft = (machine: Machine): typeof FRESH => ({
   ...FRESH,
   task: "flag",

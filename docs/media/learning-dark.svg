@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 400" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" role="img"><title>How often three machines reach the flag, and how fast, against practice</title>
+<path d="M60.0 19.0L82.0 19.0" fill="none" stroke="#338ced" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="90.0" y="24.0" font-size="14" font-weight="400" fill="#f0f6fc" text-anchor="start">Dog</text>
+<path d="M150.0 19.0L172.0 19.0" fill="none" stroke="#00a888" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="180.0" y="24.0" font-size="14" font-weight="400" fill="#f0f6fc" text-anchor="start">Four-legged machine</text>
+<path d="M350.0 19.0L372.0 19.0" fill="none" stroke="#e76624" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="380.0" y="24.0" font-size="14" font-weight="400" fill="#f0f6fc" text-anchor="start">Rover</text>
+<path d="M60.0 330.0L410.0 330.0" fill="none" stroke="#30363d" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="50.0" y="335.0" font-size="14" font-weight="400" fill="#9198a1" text-anchor="end">0</text>
+<path d="M60.0 205.0L410.0 205.0" fill="none" stroke="#30363d" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="50.0" y="210.0" font-size="14" font-weight="400" fill="#9198a1" text-anchor="end">5</text>
+<path d="M60.0 80.0L410.0 80.0" fill="none" stroke="#30363d" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="50.0" y="85.0" font-size="14" font-weight="400" fill="#9198a1" text-anchor="end">10</text>
+<text x="60.0" y="352.0" font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle">0</text>
+<text x="176.7" y="352.0" font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle">5</text>
+<text x="293.3" y="352.0" font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle">10</text>
+<text x="410.0" y="352.0" font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle">15</text>
+<text x="235.0" y="374.0" font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle">Million steps of practice</text>
+<text x="60.0" y="64.0" font-size="14" font-weight="600" fill="#f0f6fc" text-anchor="start">Tries that reach the flag, out of 10</text>
+<path d="M510.0 330.0L860.0 330.0" fill="none" stroke="#30363d" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="500.0" y="335.0" font-size="14" font-weight="400" fill="#9198a1" text-anchor="end">0</text>
+<path d="M510.0 267.5L860.0 267.5" fill="none" stroke="#30363d" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="500.0" y="272.5" font-size="14" font-weight="400" fill="#9198a1" text-anchor="end">5</text>
+<path d="M510.0 205.0L860.0 205.0" fill="none" stroke="#30363d" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="500.0" y="210.0" font-size="14" font-weight="400" fill="#9198a1" text-anchor="end">10</text>
+<path d="M510.0 142.5L860.0 142.5" fill="none" stroke="#30363d" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="500.0" y="147.5" font-size="14" font-weight="400" fill="#9198a1" text-anchor="end">15</text>
+<path d="M510.0 80.0L860.0 80.0" fill="none" stroke="#30363d" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="500.0" y="85.0" font-size="14" font-weight="400" fill="#9198a1" text-anchor="end">20</text>
+<text x="510.0" y="352.0" font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle">0</text>
+<text x="626.7" y="352.0" font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle">5</text>
+<text x="743.3" y="352.0" font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle">10</text>
+<text x="860.0" y="352.0" font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle">15</text>
+<text x="685.0" y="374.0" font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle">Million steps of practice</text>
+<text x="510.0" y="64.0" font-size="14" font-weight="600" fill="#f0f6fc" text-anchor="start">Average time to get there, in seconds</text>
+<path d="M62.3 330.0L119.6 330.0L177.0 330.0L234.3 80.0L291.7 80.0L349.0 80.0L406.4 80.0" fill="none" stroke="#338ced" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M684.3 167.9L741.7 284.0L799.0 294.6L856.4 298.4" fill="none" stroke="#338ced" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="62.3" cy="330.0" r="4.5" fill="#338ced"/>
+<circle cx="119.6" cy="330.0" r="4.5" fill="#338ced"/>
+<circle cx="177.0" cy="330.0" r="4.5" fill="#338ced"/>
+<circle cx="234.3" cy="80.0" r="4.5" fill="#338ced"/>
+<circle cx="291.7" cy="80.0" r="4.5" fill="#338ced"/>
+<circle cx="349.0" cy="80.0" r="4.5" fill="#338ced"/>
+<circle cx="406.4" cy="80.0" r="4.5" fill="#338ced"/>
+<circle cx="684.3" cy="167.9" r="4.5" fill="#338ced"/>
+<circle cx="741.7" cy="284.0" r="4.5" fill="#338ced"/>
+<circle cx="799.0" cy="294.6" r="4.5" fill="#338ced"/>
+<circle cx="856.4" cy="298.4" r="4.5" fill="#338ced"/>
+<text x="856.4" y="286.4" font-size="13" font-weight="600" fill="#f0f6fc" text-anchor="end">Dog, 2.5 s</text>
+<path d="M62.3 330.0L119.6 330.0L177.0 330.0L234.3 80.0L291.7 80.0L349.0 80.0L411.0 80.0" fill="none" stroke="#00a888" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M684.3 234.6L741.7 286.4L799.0 296.0L861.0 300.5" fill="none" stroke="#00a888" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="62.3" cy="330.0" r="4.5" fill="#00a888"/>
+<circle cx="119.6" cy="330.0" r="4.5" fill="#00a888"/>
+<circle cx="177.0" cy="330.0" r="4.5" fill="#00a888"/>
+<circle cx="234.3" cy="80.0" r="4.5" fill="#00a888"/>
+<circle cx="291.7" cy="80.0" r="4.5" fill="#00a888"/>
+<circle cx="349.0" cy="80.0" r="4.5" fill="#00a888"/>
+<circle cx="411.0" cy="80.0" r="4.5" fill="#00a888"/>
+<circle cx="684.3" cy="234.6" r="4.5" fill="#00a888"/>
+<circle cx="741.7" cy="286.4" r="4.5" fill="#00a888"/>
+<circle cx="799.0" cy="296.0" r="4.5" fill="#00a888"/>
+<circle cx="861.0" cy="300.5" r="4.5" fill="#00a888"/>
+<text x="861.0" y="324.5" font-size="13" font-weight="600" fill="#f0f6fc" text-anchor="end">Four-legged machine, 2.4 s</text>
+<path d="M62.3 330.0L119.6 330.0L177.0 180.0L234.3 80.0L294.0 80.0" fill="none" stroke="#e76624" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M627.0 129.1L684.3 220.6L744.0 249.3" fill="none" stroke="#e76624" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="62.3" cy="330.0" r="4.5" fill="#e76624"/>
+<circle cx="119.6" cy="330.0" r="4.5" fill="#e76624"/>
+<circle cx="177.0" cy="180.0" r="4.5" fill="#e76624"/>
+<circle cx="234.3" cy="80.0" r="4.5" fill="#e76624"/>
+<circle cx="294.0" cy="80.0" r="4.5" fill="#e76624"/>
+<circle cx="627.0" cy="129.1" r="4.5" fill="#e76624"/>
+<circle cx="684.3" cy="220.6" r="4.5" fill="#e76624"/>
+<circle cx="744.0" cy="249.3" r="4.5" fill="#e76624"/>
+<text x="756.0" y="253.3" font-size="13" font-weight="600" fill="#f0f6fc" text-anchor="start">Rover, 6.5 s</text>
+</svg>

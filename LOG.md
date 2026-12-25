@@ -334,3 +334,5 @@ up, and the example dog reached the flag.
 - The email address in the 23 commits so far was replaced with GitHub's private one. That gave every commit a new number. The two example runs name the
   commit they were made with, so those numbers were updated. Nothing else in the history changed.
 - `samples/spider.urdf` is a small six-legged machine for trying **Bring in a machine**.
+- The README got recordings, a video and charts. The recordings show the real app and real brains, at true speed unless they say otherwise. The charts are drawn from measured
+  results in `docs/media/results.json` by `tools/readme_charts.py`.
